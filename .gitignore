@@ -158,3 +158,8 @@ __pycache__/
 venv/
 
 /generated/prisma
+
+# Database backups
+backups/
+*.dump
+*.sql
