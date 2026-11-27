@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import MovieCatalog from "./components/MovieCatalog";
 
+export const dynamic = "force-dynamic";
+
 export default async function Home() {
   const [movies, collections, editionCount] = await Promise.all([
     prisma.movie.findMany({

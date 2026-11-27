@@ -3,6 +3,11 @@ services:
     image: postgres:17
     container_name: movieshelf-postgres
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U movieshelf -d movieshelf"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
     environment:
       POSTGRES_USER: movieshelf
@@ -14,6 +19,22 @@ services:
 
     volumes:
       - movieshelf_postgres_data:/var/lib/postgresql/data
+
+  web:
+    image: movieshelf-web:latest
+    container_name: movieshelf-web
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    environment:
+      DATABASE_URL: postgresql://movieshelf:movieshelf@postgres:5432/movieshelf
+      NODE_ENV: production
+
+    ports:
+      - "3000:3000"
 
 volumes:
   movieshelf_postgres_data:

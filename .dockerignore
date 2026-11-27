@@ -1,0 +1,31 @@
+# Git
+.git
+.gitignore
+
+# Dipendenze locali Mac
+node_modules
+**/node_modules
+
+# Build locali
+web/.next
+web/out
+web/build
+dist
+
+# Configurazioni e segreti
+.env
+.env.*
+web/.env
+web/.env.*
+
+# Backup database
+backups
+*.dump
+*.sql
+
+# File temporanei
+.DS_Store
+*.log
+
+# Importer: non serve all'applicazione web
+importer
