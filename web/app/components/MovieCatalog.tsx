@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import AddCatalogItem from "./AddCatalogItem";
 import EditMovieForm, { type EditableMovie } from "./EditMovieForm";
 
@@ -301,6 +302,14 @@ export default function MovieCatalog({
         )}
 
         <h2 className="font-bold mt-3">{movie.title}</h2>
+        <Link
+          href={`/movies/${movie.id}`}
+          className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:underline"
+          aria-label={`Dettagli IMDb di ${movie.title}`}
+        >
+          <span aria-hidden="true">ⓘ</span>
+          Dettagli IMDb
+        </Link>
         {movie.mediaType === "TV_SERIES" && edition?.seasonNumber && (
           <p className="text-sm">Stagione: {edition.seasonNumber}</p>
         )}
@@ -340,6 +349,14 @@ export default function MovieCatalog({
 
         <div>
           <h2 className="font-bold text-lg">{movie.title}</h2>
+          <Link
+            href={`/movies/${movie.id}`}
+            className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:underline"
+            aria-label={`Dettagli IMDb di ${movie.title}`}
+          >
+            <span aria-hidden="true">ⓘ</span>
+            Dettagli IMDb
+          </Link>
           {movie.mediaType === "TV_SERIES" && edition?.seasonNumber && (
             <p className="text-sm">Stagione: {edition.seasonNumber}</p>
           )}
@@ -529,6 +546,14 @@ export default function MovieCatalog({
 
                         <div>
                           <h4 className="font-semibold text-white">{movie.title}</h4>
+                          <Link
+                            href={`/movies/${movie.id}`}
+                            className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-sky-300 hover:underline"
+                            aria-label={`Dettagli IMDb di ${movie.title}`}
+                          >
+                            <span aria-hidden="true">ⓘ</span>
+                            Dettagli IMDb
+                          </Link>
                           {movie.mediaType === "TV_SERIES" && (() => {
                             const seasonNumbers = Array.from(new Set(
                               movie.editions

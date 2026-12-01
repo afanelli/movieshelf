@@ -1,0 +1,171 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { prisma } from "@/lib/prisma";
+import { fetchOmdbDetails } from "@/lib/omdb";
+
+export const dynamic = "force-dynamic";
+
+type MovieDetailPageProps = {
+  params: Promise<{ movieId: string }>;
+};
+
+function DetailField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section>
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">{label}</h2>
+      <div className="mt-1 text-slate-100">{children}</div>
+    </section>
+  );
+}
+
+export default async function MovieDetailPage({ params }: MovieDetailPageProps) {
+  const { movieId } = await params;
+  const movie = await prisma.movie.findUnique({
+    where: { id: movieId },
+    select: {
+      id: true,
+      title: true,
+      mediaType: true,
+      imdbId: true,
+    },
+  });
+
+  if (!movie) notFound();
+
+  const omdbResult = movie.imdbId ? await fetchOmdbDetails(movie.imdbId) : null;
+  const details = omdbResult?.kind === "details" ? omdbResult.details : null;
+  const unavailableMessage = omdbResult?.kind === "unavailable"
+    ? omdbResult.message
+    : "Dettagli non disponibili senza IMDb ID.";
+  const ratings = [
+    ...(details?.rating
+      ? [{
+          source: "IMDb",
+          value: `${details.rating}/10`,
+          votes: details.votes,
+        }]
+      : []),
+    ...(details?.otherRatings.map((rating) => ({
+      ...rating,
+      votes: null,
+    })) ?? []),
+  ];
+
+  return (
+    <main className="mx-auto min-h-screen max-w-4xl px-5 py-8 text-slate-100">
+      <Link href="/" className="inline-flex items-center gap-2 text-sm text-sky-300 hover:underline">
+        <span aria-hidden="true">←</span>
+        Torna al catalogo
+      </Link>
+
+      <article className="mt-6 rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-xl sm:p-8">
+        <header className="border-b border-slate-700 pb-5">
+          <p className="text-sm text-slate-400">
+            {movie.mediaType === "TV_SERIES" ? "Serie TV" : "Film"}
+            {details?.year ? ` · ${details.year}` : ""}
+          </p>
+          <h1 className="mt-2 text-3xl font-bold text-white">{movie.title}</h1>
+          {movie.imdbId ? (
+            <a
+              href={`https://www.imdb.com/title/${encodeURIComponent(movie.imdbId)}/`}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 inline-flex text-sm text-sky-300 hover:underline"
+            >
+              Apri su IMDb ↗
+            </a>
+          ) : (
+            <p className="mt-3 text-sm text-amber-300">
+              IMDb ID non disponibile per questo titolo.
+            </p>
+          )}
+        </header>
+
+        <div className="mt-6 grid gap-6 sm:grid-cols-2">
+          <DetailField label="Anno">
+            {details?.year ?? <span className="text-slate-400">Non disponibile</span>}
+          </DetailField>
+          <DetailField label="Durata">
+            {details?.runtime ?? <span className="text-slate-400">Non disponibile</span>}
+          </DetailField>
+          <DetailField label="Paese">
+            {details?.country ?? <span className="text-slate-400">Non disponibile</span>}
+          </DetailField>
+          <DetailField label="Genere">
+            {details?.genres ?? <span className="text-slate-400">Non disponibile</span>}
+          </DetailField>
+          <DetailField label="Regia">
+            {details?.director ?? <span className="text-slate-400">Non disponibile</span>}
+          </DetailField>
+          <DetailField label="Sceneggiatura">
+            {details?.writers ?? <span className="text-slate-400">Non disponibile</span>}
+          </DetailField>
+          <div className="sm:col-span-2">
+            <section>
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">
+                Valutazioni
+              </h2>
+              {ratings.length > 0 ? (
+                <ul className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {ratings.map(({ source, value, votes }) => (
+                    <li
+                      key={source}
+                      className="rounded-lg border border-slate-700 bg-slate-800 p-4"
+                    >
+                      <p className="text-sm font-medium text-slate-300">{source}</p>
+                      <p className="mt-1 text-2xl font-bold text-white">{value}</p>
+                      {votes && (
+                        <p className="mt-1 text-xs text-slate-400">{votes} voti</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-slate-400">Nessuna valutazione disponibile</p>
+              )}
+            </section>
+          </div>
+          <div className="sm:col-span-2">
+            <DetailField label="Trama">
+              {details?.plot ? (
+                details.plot
+              ) : (
+                <span className="text-slate-400">{unavailableMessage}</span>
+              )}
+            </DetailField>
+            {details && (
+              <p className="mt-2 text-xs text-slate-500">Dati forniti da OMDb.</p>
+            )}
+          </div>
+          <div className="sm:col-span-2">
+            <DetailField label="Cast">
+              {details?.cast ?? <span className="text-slate-400">Non disponibile</span>}
+            </DetailField>
+          </div>
+        </div>
+
+        <footer className="mt-8 border-t border-slate-700 pt-4 text-xs text-slate-500">
+          Informazioni fornite da{" "}
+          <a href="https://www.omdbapi.com/" target="_blank" rel="noreferrer" className="underline">
+            OMDb API
+          </a>
+          {movie.imdbId && (
+            <>
+              {" "}tramite IMDb ID{" "}
+              <a
+                href={`https://www.imdb.com/title/${encodeURIComponent(movie.imdbId)}/`}
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                {movie.imdbId}
+              </a>
+              .
+            </>
+          )}
+        </footer>
+      </article>
+    </main>
+  );
+}
