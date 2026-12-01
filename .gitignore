@@ -163,3 +163,10 @@ venv/
 backups/
 *.dump
 *.sql
+
+# Docker images
+movieshelf-web.tar
+
+# Deployment configuration
+.env.deploy
+!.env.deploy.example
