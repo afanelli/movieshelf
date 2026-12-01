@@ -18,6 +18,10 @@
     "import:covers": "tsx importer/src/import-covers.ts",
     "check:covers": "tsx importer/src/import-covers.ts",
     "download:covers": "tsx importer/src/download-covers.ts",
+    "match:imdb": "tsx importer/src/match-imdb.ts",
+    "match:imdb:apply": "tsx importer/src/match-imdb.ts --apply",
+    "import:imdb-matches": "tsx importer/src/import-imdb-matches.ts",
+    "export:missing-imdb": "tsx importer/src/export-missing-imdb.ts",
     "deploy": "node --env-file=.env.deploy --import tsx scripts/deploy.ts"
   },
   "repository": {

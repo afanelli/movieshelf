@@ -1,5 +1,11 @@
 # MovieShelf – Project Context & Development Handoff
 
+> Ultimo aggiornamento: 2026-12-01
+>
+> Questo file descrive lo stato verificato direttamente nel repository.
+> Prima di modificare il progetto, rileggi sempre il codice reale:
+> le sezioni contrassegnate come già implementate possono evolvere.
+
 ## 1. Project overview
 
 **MovieShelf** is a personal web application for cataloguing a physical movie collection, including DVDs, Blu-rays, 4K UHDs and TV series.
@@ -27,6 +33,8 @@ The project currently uses:
 - **Images:** locally stored cover files served as static assets by Next.js.
 - **Prisma adapter:** `@prisma/adapter-pg`, using `pg` and the `DATABASE_URL` environment variable.
 - **Scripts:** TypeScript scripts executed with `tsx`.
+- **Prisma configuration:** `prisma.config.ts`.
+- **Deployment:** Docker multi-stage build for Next.js and ARM64 export to Raspberry Pi.
 
 The project is developed locally on macOS.
 
@@ -151,6 +159,10 @@ It contains information such as:
 - `mediaType`
 - `year`
 - `director`
+- `originalTitle`
+- `imdbId` (optional; may be shared by multiple Movie records)
+- `runtime`
+- `actors`
 
 `mediaType` distinguishes between films and TV series. The project adopted an enum-based approach rather than using free text.
 
@@ -173,6 +185,14 @@ Relevant fields discussed:
 - `collectionName`
 - `collectionId`
 - `seasonNumber`
+
+The actual schema also includes:
+- `editionType`: STANDARD, STEELBOOK, COLLECTOR, DIGIBOOK, LIMITED or OTHER.
+- `editionTitle`.
+- `quantity`, default 1.
+- `country`, `releaseDate`, `purchaseDate`, `purchasePrice`, `location`, `condition` and `notes`.
+- `asin`, `coverLocal`, `myMoviesId`.
+- Edition condition: NEW, LIKE_NEW, GOOD, FAIR or POOR.
 
 `seasonNumber` is a **string**, not an integer. This is intentional because season identifiers may contain values such as `6 - Parte 1` and `6 - Parte 2`.
 
@@ -240,31 +260,51 @@ Previously implemented frontend capabilities:
 - Text search.
 - Filtering by physical format.
 - Filtering by cover availability.
+- Filtering by media type.
 - Sorting.
 - Display of movie cover images.
+- Switching between a complete catalogue view and the collection view.
+- Collection cards and a collection detail modal.
+- Standalone edition display logic is implemented at code level, but its behavior in every mode still needs verification and possible correction.
 
-The exact current implementation should be checked in `MovieCatalog.tsx`.
+Main implementation:
+- `web/app/page.tsx`
+- `web/app/components/MovieCatalog.tsx`
+- `web/app/components/EditMovieForm.tsx`
 
 ### 5.2 Film and TV series distinction
 
-The project introduced a `mediaType` enum to distinguish films from TV series.
+The project uses the `mediaType` enum to distinguish films from TV series.
 
-The intended frontend filter is:
+The frontend filter is:
 
 `Tutti | 🎬 Film | 📺 Serie TV`
 
-The intended statistics are:
+The home-page statistics are:
 - Number of films.
 - Number of TV series.
 - Number of physical editions.
 
-Verify that the current frontend selects and uses `mediaType` correctly. The last known version of `page.tsx` did not yet include `mediaType` in its Prisma select, so this may still need completing.
+`page.tsx` selects `mediaType` for every movie and passes it to `MovieCatalog`.
+The list and card views use it to identify TV series and display season numbers.
 
 ### 5.3 Cover images
 
-Cover images were initially imported from external URLs and then downloaded locally.
+The application supports:
+- Local cover paths such as `/covers/example.webp`.
+- Remote HTTP/HTTPS URLs.
+- Upload of JPEG, PNG or WebP files.
 
-The local covers directory must be:
+The cover subsystem is implemented in `web/lib/cover-images.ts`.
+It includes:
+- A maximum size of 8 MB.
+- Signature-based JPEG, PNG and WebP validation.
+- Public IPv4 SSRF checks for remote URLs.
+- Redirect limits and download timeout.
+- UUID filenames.
+- Cleanup of newly downloaded files if a database action fails.
+
+The local covers directory is:
 
 `web/public/covers/`
 
@@ -274,35 +314,16 @@ Example database value:
 
 Do not save paths such as `/Users/...` in the database.
 
-A cover fallback was designed:
+A cover fallback is currently used in the frontend:
 1. Use the cover of the PhysicalEdition, if available.
 2. Otherwise, use the cover of the associated Collection, if available.
 
-The collection relationship is nested under each edition, not directly under Movie.
-
-Conceptually:
-
-```ts
-const cover =
-  movie.editions.find(e => e.coverUrl)?.coverUrl
-  ??
-  movie.editions.find(e => e.collection?.coverUrl)
-    ?.collection?.coverUrl;
-```
-
-The frontend TypeScript type must include the nested `collection` property, and the Prisma query must select it.
-
-A previous implementation issue was caused by the frontend type not including `collection` even though the Prisma query selected it.
-
-If Prisma reports an unknown field after schema changes, verify the schema and regenerate the client:
-
-```bash
-npx prisma generate
-```
+The collection relationship is nested under each edition, not directly under `Movie`.
+`page.tsx` selects collection `id`, `name` and `coverUrl`.
 
 ### 5.4 Barcode export
 
-A utility script was created to export barcodes from PhysicalEdition.
+A utility script exports barcodes from `PhysicalEdition`.
 
 The current requirement is a CSV with only one column:
 
@@ -321,7 +342,7 @@ FROM "PhysicalEdition"
 WHERE barcode IS NOT NULL;
 ```
 
-The script is intended to write:
+The script writes:
 
 `importer/output/barcodes.csv`
 
@@ -329,162 +350,154 @@ The CSV should preserve barcode values as text, including possible leading zeros
 
 ### 5.5 CSV import/export – planned functionality
 
-The project has discussed a more complete CSV import/export system.
+There are importer utilities for `importer/input/mymovies.csv`, but they are not yet a complete generic GUI import/export system.
 
-The intended approach:
-- Export one row per PhysicalEdition.
-- Import one row per PhysicalEdition.
-- Each row contains the movie metadata and the physical edition metadata.
-- If the movie already exists, reuse it rather than creating a duplicate.
-- If the movie does not exist, create it.
-- If a collection is specified, find or create the Collection and link the PhysicalEdition to it.
+The `import:mymovies` workflow is implemented around the expected CSV structure.
+It maps the CSV into `Movie` and `PhysicalEdition` records, deduplicates movies by IMDb ID and then title/year, and skips editions when a barcode already exists.
 
-Proposed CSV structure:
+Core CSV/import fields currently represented by the importer include:
 
 ```csv
 title,mediaType,year,director,format,barcode,collectionName,isBoxSet,seasonNumber
 ```
 
-A `coverUrl` column was also discussed as a possible extension, but the core format above is the agreed baseline.
+Inspect `importer/src/csv-parser.ts`, `mapper.ts`, `importer.ts` and `index.ts` before changing or extending this workflow.
 
-The proposed deduplication key for Movie is:
-- title
-- mediaType
+There is no confirmed dry-run mode or complete GUI CSV import/export feature yet.
 
-A dry-run mode was suggested to preview changes before committing them.
+### 5.6 IMDb ID recovery
 
-This full CSV import/export functionality should be considered **planned, not confirmed as implemented**. The barcode export is a separate, simpler utility.
+The project includes utilities to find and maintain IMDb IDs:
+- `importer/src/match-imdb.ts` searches for candidates and creates a report.
+- `importer/src/import-imdb-matches.ts` imports manually reviewed report rows.
+- `importer/src/export-missing-imdb.ts` exports records that still have no IMDb ID.
 
-## 6. New feature: configurable collection display
+Available commands:
 
-This is the latest feature discussed and should be treated as a priority.
+```bash
+npm run match:imdb
+npm run match:imdb:apply
+npm run export:missing-imdb
+npm run import:imdb-matches
+```
 
-### Problem
+The default command is a dry run:
+- Reads movies with a null `imdbId`.
+- Searches the public IMDb suggestion endpoint.
+- Matches only by normalized exact title and, when available, exact year.
+- Writes the report to `importer/output/imdb-matches.csv`.
+- Does not modify the database.
 
-Currently, the catalogue displays:
-- Individual films belonging to a collection.
-- The collection itself.
+`match:imdb:apply` applies only exact-title/year results marked `matched`.
+`ambiguous` and `not_found` results are not applied automatically.
+IMDb IDs are not unique in the Movie model: alternate Movie records may share the same ID.
 
-This creates duplicate-looking entries and makes the catalogue harder to browse.
+The database schema no longer has a unique constraint on `Movie.imdbId`.
+Migration `20261201112134_imdb_id_not_unique` drops the old unique index.
+It was applied to the local database; apply pending migrations to any other database with `npx prisma migrate deploy`.
 
-Example:
-- Matrix
-- Matrix Reloaded
-- Matrix Revolutions
-- Matrix Ultimate Collection
+To import manually completed rows from the existing report without regenerating it:
 
-The user wants to choose how collections are represented.
+```bash
+npm run import:imdb-matches
+```
+
+Set a row's `status` to `matched` and enter its value in `imdbId`; `candidates` can be empty.
+To export the current movies without an IMDb ID to `importer/output/no-match.csv`, run:
+
+```bash
+npm run export:missing-imdb
+```
+
+The exported CSV uses the same columns. After filling in IDs, import it with:
+
+```bash
+npm run import:imdb-matches -- --file importer/output/no-match.csv
+```
+
+The importer validates IMDb ID format and database movie ID/title/year/media type.
+It updates everything in one transaction, leaves existing identical IDs unchanged, and rejects conflicts without partially applying the report.
+
+As of 2026-12-01, the local database contains 400 movies: 395 with an IMDb ID and 5 without one.
+The latest `npm run export:missing-imdb` wrote those five records to `importer/output/no-match.csv`.
+
+### 5.7 IMDb movie detail page – next feature
+
+The next planned feature is a detail page for a movie that displays information associated with its IMDb ID.
+No detail route, IMDb data provider, or synchronization mechanism has been implemented yet.
+
+Before implementation:
+- Inspect the current Next.js routing and movie-card links.
+- Choose an allowed and reliable data source for IMDb metadata; do not assume IMDb pages can be scraped or that an API key is available.
+- Reuse data already stored on `Movie` (`title`, `originalTitle`, `year`, `runtime`, `director`, `actors`, `imdbId`) where available.
+- Keep locally curated catalogue and physical-edition data distinct from fetched IMDb metadata.
+- Decide how the detail page behaves when a movie has no IMDb ID or external data is unavailable.
+
+## 6. Configurable collection display
+
+This feature is partially implemented and should be treated as a correctness/edge-case cleanup rather than a fresh implementation.
 
 ### Required display modes
 
-Add a selector to the catalogue with two modes:
+The catalogue has two main modes:
 
-1. **Film singoli**
-2. **Collection**
+1. **Tutti**
+2. **Collezioni**
 
-#### Mode A: Film singoli
+#### Mode A: Tutti
 
-Display all individual Movie records, as in the current catalogue.
+The implementation combines collection cards and standalone entries:
+- A toggle controls whether collection cards are displayed.
+- With collection cards enabled, standalone editions are shown with collection cards.
+- Collected editions are represented through collection cards.
+- Individual cards/list rows show the collection name for the edition.
 
-If a movie has a PhysicalEdition linked to a Collection:
-- Display the movie normally.
-- Show a badge or label indicating the collection name.
-- The collection name should be clickable if practical, opening the collection details.
+Current limitation: with `showCollectionCards = false`, the UI uses `standaloneMovieEntries`, which skips editions linked to collections. It does not currently mean “show all individual entries”.
 
-Example:
+#### Mode B: Collezioni
 
-```text
-Matrix
-[Matrix Ultimate Collection]
+A collection-only mode and collection cards are implemented.
+Selecting a card opens a modal showing:
+- Collection name and cover.
+- Distinct movies associated with the collection.
+- Movie cover fallback, year and director.
+- Season numbers for TV series editions.
+- A button to add another film to that collection.
 
-Matrix Reloaded
-[Matrix Ultimate Collection]
+The modal does not currently expose all edition fields such as format, barcode, edition type and quantity.
 
-Matrix Revolutions
-[Matrix Ultimate Collection]
-```
+### Important edge cases
 
-#### Mode B: Collection
+- Collection mode shows only `filteredCollections`; standalone/unassociated editions are not appended.
+- The “Tutti” mode does not currently expand collected editions into individual cards.
+- A movie with a collected edition and a standalone edition must keep both representations.
+- A movie associated with more than one collection must preserve every relationship.
+- Collection counting is based on distinct movie IDs, not edition count.
 
-Display a single card for each Collection rather than showing the individual movies represented by that collection.
-
-Example:
-
-```text
-Matrix Ultimate Collection
-3 film
-```
-
-When the user clicks the collection card, open a detail view (modal, drawer or dedicated route) showing:
-- Collection cover.
-- Collection name.
-- List of movies contained in the collection.
-- Their individual covers, where available.
-- Relevant physical edition details, such as format, barcode and season if applicable.
-
-### Important edge case
-
-A movie may have:
-- An edition belonging to a collection.
-- Another edition owned individually and not belonging to any collection.
-
-The implementation must not accidentally hide the standalone edition when switching to Collection mode.
-
-A sensible rule is:
-- Represent editions belonging to collections through their Collection card.
-- Continue to display standalone/unassociated editions as individual movie cards.
-
-Do not simply exclude every Movie that has any collection association. Determine whether it has any physical editions not linked to a collection.
-
-If the same Movie appears in more than one collection, avoid losing either relationship. The UI should make the associations clear.
+The collection-building implementation is `buildCollections()` in `MovieCatalog.tsx`.
 
 ### Data fetching
 
-The current `page.tsx` already selects collection details nested under PhysicalEdition:
+`page.tsx` selects collection details nested under each PhysicalEdition:
 
 ```ts
 collection: {
   select: {
+    id: true,
     name: true,
     coverUrl: true,
   },
 },
 ```
 
-This may need to be expanded to include:
-- Collection ID.
-- Collection barcode.
-- Collection editions and their related Movie details, depending on how the detail view is implemented.
-
-Prefer fetching the required relationships efficiently rather than introducing N+1 database queries.
-
-### Frontend implementation
-
-The main component to modify is:
-
-`web/app/components/MovieCatalog.tsx`
-
-Add a state variable for the display mode and a selector.
-
-Ensure that:
-- Existing search continues to work.
-- Existing format and cover filters continue to work.
-- Sorting works in both modes.
-- Statistics remain meaningful and do not count a collection as an additional movie.
-- Collection cards use the collection cover, with an appropriate fallback if missing.
-- The collection detail view lists the actual movies represented by the collection.
-
-Do not break the existing grid/list views. Collection mode should work coherently with the catalogue's existing presentation.
+Known collections are fetched separately. Prefer expanding the existing payload or reuse server-side queries rather than introducing N+1 requests.
 
 ## 7. New feature: add a movie through the graphical interface
 
-This is another feature explicitly requested and should be implemented after understanding the current code.
+This feature is implemented through `web/app/components/AddCatalogItem.tsx`.
+The main catalogue provides `+ Aggiungi film / boxset`.
 
-The user wants to add a new movie without using Prisma Studio.
-
-Create an interface accessible from the main catalogue, for example with an **Aggiungi film** button.
-
-The form should contain three sections.
+The form supports standalone additions, collection creation, existing collection selection, and multiple titles in sequence.
 
 ### Section 1: Movie information
 
@@ -499,9 +512,8 @@ Fields:
 Fields:
 - Format (DVD / Blu-ray / 4K UHD / other values supported by the existing schema).
 - Barcode / EAN.
-- `isBoxSet`.
 - `seasonNumber` for TV series, if applicable.
-- Cover image / cover URL, depending on the existing image-management approach.
+- Edition cover upload or URL.
 
 ### Section 3: Optional Collection
 
@@ -510,53 +522,44 @@ Fields:
 - Collection barcode.
 - Collection cover.
 
-The collection section must be optional.
+The collection flow is separate from the standalone flow.
 
 ### Save behavior
 
-The intended behavior:
+The actual implementation is in `web/app/actions.ts` as Next.js Server Actions:
 1. Validate the form.
-2. Check whether a Movie already exists.
-3. If it exists, allow the user to select/reuse it and add a new PhysicalEdition instead of creating a duplicate Movie.
-4. If it does not exist, create the Movie.
-5. If collection information is supplied, find or create the Collection and associate the PhysicalEdition with it.
-6. Create the PhysicalEdition.
-7. Perform the related database writes in a single Prisma transaction.
+2. Save/download the cover when provided.
+3. Reject duplicate barcodes.
+4. Search for movies by title and media type.
+5. Ask the user to select an existing match instead of silently creating a duplicate.
+6. Reuse the selected movie or create a new movie.
+7. Optionally associate the edition with a collection.
+8. Create the edition transactionally.
+9. Revalidate `/` and refresh the catalogue.
 
-The initial implementation should create **one PhysicalEdition per form submission**. Multiple editions can be added through subsequent submissions without duplicating the Movie.
+There is no REST API route; these operations use Server Actions.
 
-Do not create a separate Movie record for a collection.
-
-### Suggested implementation
-
-Potential files:
-- `web/app/components/AddMovieForm.tsx`
-- A server action or API route for saving the data.
-- Optional validation schema, depending on existing project conventions.
-
-Before choosing Server Actions or API routes, inspect the existing application architecture and follow its conventions.
-
-The form should provide:
-- Required field validation.
-- Clear error messages.
-- Success confirmation.
-- A way to return to the catalogue after saving.
-- A refresh/revalidation of the catalogue so the new record appears immediately.
-
-Avoid adding unnecessary dependencies if the current stack already supports the required validation and UI.
+Current limitations:
+- `saveMovie()` creates only format, barcode, cover, season and collection association.
+- It does not yet set `editionType`, `editionTitle`, `quantity`, `isBoxSet` or `collectionName`.
+- `updateMovie()` updates richer edition fields but does not modify collection associations.
+- Collection reuse is based on an exact case-insensitive name match.
 
 ## 8. Other pending development tasks
 
 Suggested priority order:
 
-1. Implement the two collection display modes and collection detail view.
-2. Implement the graphical form to add a Movie, PhysicalEdition and optional Collection.
-3. Verify and complete the Film / Serie TV filter and related statistics.
-4. Complete the full CSV export/import functionality.
-5. Improve duplicate detection and validation during import.
-6. Consider adding editing/deletion functionality for existing movies, editions and collections.
-
-The first two are the most recently discussed requirements.
+1. Fix standalone editions in collection mode.
+2. Fix mixed collected/standalone editions and movies in multiple collections.
+3. Fix the collection-card toggle behavior.
+4. Expand collection detail fields.
+5. Complete rich edition fields in `saveMovie()`.
+6. Add collection reassociation/removal editing.
+7. Verify sorting and filtering in collection/standalone modes.
+8. Complete the generic CSV import/export functionality.
+9. Improve duplicate detection and validation during import.
+10. Implement an IMDb-backed movie detail page.
+11. Add deletion functionality for movies, editions and collections.
 
 ## 9. Development environment and commands
 
@@ -579,6 +582,23 @@ npm run dev
 Open:
 
 `http://localhost:3000`
+
+### Build and lint the frontend
+
+```bash
+cd /Users/alessiomariofanelli/work/movieshelf/web
+npm run build
+npm run lint
+```
+
+### Import MyMovies CSV
+
+```bash
+cd /Users/alessiomariofanelli/work/movieshelf
+npm run import:mymovies
+```
+
+Inspect `importer/input/mymovies.csv` and the importer mapper before running against real data.
 
 ### Prisma Studio
 
@@ -614,6 +634,28 @@ From the project root:
 npx tsx importer/src/export-queries.ts
 ```
 
+### Raspberry Pi deployment
+
+Deployment is handled by `npm run deploy`.
+The script:
+- Builds a Docker image for `linux/arm64`.
+- Exports it to `movieshelf-web.tar`.
+- Transfers it to the Raspberry Pi with `scp`.
+- Loads the image with `docker load`.
+- Restarts the `web` service with `docker compose up -d --no-deps web`.
+
+Configure `.env.deploy` from `.env.deploy.example` with:
+- `DEPLOY_HOST`
+- `DEPLOY_REMOTE_DIR`
+
+The Docker setup uses:
+- PostgreSQL 17.
+- A separate persistent volume for database data.
+- The Next.js standalone server on port 3000.
+- A production image built with Node.js 22.
+
+Do not commit `.env.deploy` or expose credentials.
+
 ### Useful database checks
 
 Count physical editions with a cover:
@@ -641,6 +683,16 @@ HAVING COUNT(pe.id) > 0
 ORDER BY m.title;
 ```
 
+### Current repository state
+
+As of 2026-12-01:
+- The branch is `main`.
+- It is two commits ahead of `origin/main`.
+- The two recent commits are:
+  - `57eecf5` — Docker compose, deployment configuration and Next.js standalone setup.
+  - `1e109f1` — Raspberry Pi deployment script and deployment environment example.
+- The worktree should be checked before starting new work because uncommitted changes may have been added after this handoff.
+
 ## 10. Development guidelines for the AI coding assistant
 
 When working on MovieShelf, follow these rules:
@@ -661,34 +713,27 @@ When working on MovieShelf, follow these rules:
 
 ## 11. Immediate next steps
 
-Start by inspecting:
-- `prisma/schema.prisma`
-- `web/app/page.tsx`
-- `web/app/components/MovieCatalog.tsx`
-- `web/lib/prisma.ts`
-- `web/package.json`
-- Root `package.json`
-
-Then proceed with:
+The next implementation pass should start with collection correctness:
 
 **Step 1 – Collection display**
-- Add the selector `Film singoli | Collection`.
-- Implement collection cards.
-- Implement a collection detail view.
-- Show collection membership on individual movie cards.
-- Handle standalone editions and movies belonging to multiple collections.
+- Fix standalone editions in the “Collezioni” mode.
+- Fix the toggle so collection cards do not hide collected editions incorrectly.
+- Support movies with both standalone and collected editions.
+- Preserve movies appearing in multiple collections.
 
-**Step 2 – Add movie form**
-- Add the `Aggiungi film` entry point.
-- Implement the three form sections: Movie, PhysicalEdition and optional Collection.
-- Add duplicate detection and reuse of existing movies.
-- Save all related data transactionally.
-- Refresh the catalogue after a successful save.
+**Step 2 – Collection details**
+- Include every relevant edition field in the collection payload.
+- Display format, barcode, season and edition metadata.
+- Ensure sorting/search/filter behavior remains coherent.
 
-**Step 3 – Verify existing functionality**
-- Check the Film / Serie TV filter.
-- Check statistics.
-- Check cover fallback behavior.
-- Check existing search, filters and sorting in both display modes.
+**Step 3 – Add/edit completeness**
+- Extend the add flow to richer PhysicalEdition fields.
+- Add collection reassociation in the edit flow.
+- Verify duplicate barcode behavior and cover cleanup.
+
+**Step 4 – IMDb detail page**
+- Choose the data provider and confirm its access/licensing constraints.
+- Add a detail route linked from catalogue cards.
+- Display available IMDb-associated metadata, with a clear fallback when the ID or data is missing.
 
 The goal is to evolve MovieShelf as a practical personal catalogue, keeping the existing data and relationships intact.

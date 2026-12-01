@@ -45,7 +45,7 @@ model Movie {
   originalTitle String?
 
   year          Int?
-  imdbId        String?  @unique
+  imdbId        String?
 
   runtime       Int?
 
