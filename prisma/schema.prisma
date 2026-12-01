@@ -60,6 +60,28 @@ model Movie {
   updatedAt     DateTime @updatedAt
 }
 
+model OmdbTitle {
+  imdbId     String   @id
+  title      String?
+  type       String?
+  year       String?
+  rated      String?
+  released   String?
+  runtime    String?
+  country    String?
+  genre      String?
+  director   String?
+  writer     String?
+  actors     String?
+  plot       String?
+  poster     String?
+  imdbRating String?
+  imdbVotes  String?
+  metascore  String?
+  ratings    Json
+  fetchedAt  DateTime @default(now())
+}
+
 model Collection {
   id            String @id @default(uuid())
 

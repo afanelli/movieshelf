@@ -3,7 +3,7 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { prisma } from "@/lib/prisma";
-import { fetchOmdbDetails } from "@/lib/omdb";
+import { getOmdbDetails } from "@/lib/omdb";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +34,7 @@ export default async function MovieDetailPage({ params }: MovieDetailPageProps) 
 
   if (!movie) notFound();
 
-  const omdbResult = movie.imdbId ? await fetchOmdbDetails(movie.imdbId) : null;
+  const omdbResult = movie.imdbId ? await getOmdbDetails(movie.imdbId) : null;
   const details = omdbResult?.kind === "details" ? omdbResult.details : null;
   const unavailableMessage = omdbResult?.kind === "unavailable"
     ? omdbResult.message
@@ -54,10 +54,14 @@ export default async function MovieDetailPage({ params }: MovieDetailPageProps) 
           votes: null,
         }]
       : []),
-    ...(details?.otherRatings.map((rating) => ({
-      ...rating,
-      votes: null,
-    })) ?? []),
+    ...(details?.ratings
+      .filter(({ source }) =>
+        source !== "Internet Movie Database" && source !== "Metacritic"
+      )
+      .map((rating) => ({
+        ...rating,
+        votes: null,
+      })) ?? []),
   ];
 
   return (

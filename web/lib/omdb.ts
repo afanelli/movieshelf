@@ -1,6 +1,10 @@
+import { Prisma, type OmdbTitle } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+
 type OmdbResponse = {
   Response: string;
   Error?: string;
+  Title?: string;
   Poster?: string;
   Type?: string;
   Year?: string;
@@ -20,6 +24,7 @@ type OmdbResponse = {
 };
 
 export type OmdbDetails = {
+  title: string | null;
   poster: string | null;
   type: string | null;
   year: string | null;
@@ -35,7 +40,7 @@ export type OmdbDetails = {
   rating: string | null;
   votes: string | null;
   metascore: string | null;
-  otherRatings: { source: string; value: string }[];
+  ratings: { source: string; value: string }[];
 };
 
 export type OmdbDetailsResult =
@@ -61,7 +66,7 @@ export async function fetchOmdbDetails(imdbId: string): Promise<OmdbDetailsResul
   url.searchParams.set("plot", "full");
 
   try {
-    const response = await fetch(url, { next: { revalidate: 86400 } });
+    const response = await fetch(url, { cache: "no-store" });
     if (response.status === 401) {
       return {
         kind: "unavailable",
@@ -84,6 +89,7 @@ export async function fetchOmdbDetails(imdbId: string): Promise<OmdbDetailsResul
     return {
       kind: "details",
       details: {
+        title: valueOrNull(data.Title),
         poster: valueOrNull(data.Poster),
         type: valueOrNull(data.Type),
         year: valueOrNull(data.Year),
@@ -99,10 +105,8 @@ export async function fetchOmdbDetails(imdbId: string): Promise<OmdbDetailsResul
         rating: valueOrNull(data.imdbRating),
         votes: valueOrNull(data.imdbVotes),
         metascore: valueOrNull(data.Metascore),
-        otherRatings: (data.Ratings ?? [])
+        ratings: (data.Ratings ?? [])
           .filter((rating): rating is { Source: string; Value: string } =>
-            rating.Source !== "Internet Movie Database" &&
-            rating.Source !== "Metacritic" &&
             Boolean(rating.Source && rating.Value)
           )
           .map(({ Source, Value }) => ({ source: Source, value: Value })),
@@ -112,4 +116,84 @@ export async function fetchOmdbDetails(imdbId: string): Promise<OmdbDetailsResul
     console.error(`OMDb request failed for ${imdbId}.`, error);
     return { kind: "unavailable", message: "Impossibile recuperare i dettagli da OMDb." };
   }
+}
+
+function parseCachedRatings(ratings: Prisma.JsonValue) {
+  if (!Array.isArray(ratings)) return [];
+
+  return ratings.flatMap((rating) => {
+    if (typeof rating !== "object" || rating === null || Array.isArray(rating)) {
+      return [];
+    }
+
+    const source = rating.source;
+    const value = rating.value;
+    if (typeof source !== "string" || typeof value !== "string") return [];
+    return [{ source, value }];
+  });
+}
+
+function detailsFromCache(cached: OmdbTitle): OmdbDetails {
+  return {
+    title: cached.title,
+    poster: cached.poster,
+    type: cached.type,
+    year: cached.year,
+    rated: cached.rated,
+    released: cached.released,
+    genres: cached.genre,
+    director: cached.director,
+    writers: cached.writer,
+    plot: cached.plot,
+    cast: cached.actors,
+    runtime: cached.runtime,
+    country: cached.country,
+    rating: cached.imdbRating,
+    votes: cached.imdbVotes,
+    metascore: cached.metascore,
+    ratings: parseCachedRatings(cached.ratings),
+  };
+}
+
+export async function getOmdbDetails(imdbId: string): Promise<OmdbDetailsResult> {
+  const cached = await prisma.omdbTitle.findUnique({ where: { imdbId } });
+  if (cached) {
+    return { kind: "details", details: detailsFromCache(cached) };
+  }
+
+  const result = await fetchOmdbDetails(imdbId);
+  if (result.kind === "unavailable") return result;
+
+  const { details } = result;
+  const ratings: Prisma.InputJsonArray = details.ratings.map(({ source, value }) => ({
+    source,
+    value,
+  }));
+  const cacheData = {
+    title: details.title,
+    poster: details.poster,
+    type: details.type,
+    year: details.year,
+    rated: details.rated,
+    released: details.released,
+    runtime: details.runtime,
+    country: details.country,
+    genre: details.genres,
+    director: details.director,
+    writer: details.writers,
+    actors: details.cast,
+    plot: details.plot,
+    imdbRating: details.rating,
+    imdbVotes: details.votes,
+    metascore: details.metascore,
+    ratings,
+  };
+
+  await prisma.omdbTitle.upsert({
+    where: { imdbId },
+    create: { imdbId, ...cacheData },
+    update: {},
+  });
+
+  return result;
 }

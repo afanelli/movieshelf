@@ -163,6 +163,7 @@ venv/
 backups/
 *.dump
 *.sql
+!prisma/migrations/**/migration.sql
 
 # Docker images
 movieshelf-web.tar

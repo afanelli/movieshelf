@@ -421,17 +421,15 @@ It updates everything in one transaction, leaves existing identical IDs unchange
 As of 2026-12-01, the local database contains 400 movies: 395 with an IMDb ID and 5 without one.
 The latest `npm run export:missing-imdb` wrote those five records to `importer/output/no-match.csv`.
 
-### 5.7 IMDb movie detail page – next feature
+### 5.7 Movie detail page and OMDb cache
 
-The next planned feature is a detail page for a movie that displays information associated with its IMDb ID.
-No detail route, IMDb data provider, or synchronization mechanism has been implemented yet.
+The detail route is implemented at `web/app/movies/[movieId]/page.tsx`. Catalogue cards and collection movie entries link to it. It displays the OMDb poster, title type, year, age rating, release date, runtime, country, genre, director, writers, plot, cast, IMDb rating and votes, Metascore, and other OMDb ratings. Titles without an IMDb ID and unavailable OMDb data have explicit fallbacks.
 
-Before implementation:
-- Inspect the current Next.js routing and movie-card links.
-- Choose an allowed and reliable data source for IMDb metadata; do not assume IMDb pages can be scraped or that an API key is available.
-- Reuse data already stored on `Movie` (`title`, `originalTitle`, `year`, `runtime`, `director`, `actors`, `imdbId`) where available.
-- Keep locally curated catalogue and physical-edition data distinct from fetched IMDb metadata.
-- Decide how the detail page behaves when a movie has no IMDb ID or external data is unavailable.
+`web/lib/omdb.ts` retrieves details on demand using `OMDB_API_KEY` from `web/.env`. Successful responses are stored in the `OmdbTitle` Prisma model, keyed by IMDb ID; repeated Movie records sharing that IMDb ID reuse the same row. The database is the canonical cache: the external fetch uses `cache: "no-store"`, successful responses are read from the database on later visits, and failed/unavailable responses are not cached. There is no automatic expiration or refresh; a cached title remains as first fetched unless a deliberate refresh mechanism is added.
+
+The `OmdbTitle` model stores normalized OMDb fields and all ratings in a JSON column. It is intentionally independent of `Movie`, because an IMDb ID can be present before its OMDb details have been fetched and can be shared by multiple Movie records.
+
+Set `OMDB_API_KEY` in `web/.env`; never print or commit the key. The cache migration is `20261201135942_add_omdb_title_cache`; it has been applied to the local database. Apply it to other environments with `npx prisma migrate deploy`, then regenerate Prisma Client when needed.
 
 ## 6. Configurable collection display
 
@@ -558,8 +556,7 @@ Suggested priority order:
 7. Verify sorting and filtering in collection/standalone modes.
 8. Complete the generic CSV import/export functionality.
 9. Improve duplicate detection and validation during import.
-10. Implement an IMDb-backed movie detail page.
-11. Add deletion functionality for movies, editions and collections.
+10. Add deletion functionality for movies, editions and collections.
 
 ## 9. Development environment and commands
 
