@@ -1,13 +1,29 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import AddCatalogItem from "./AddCatalogItem";
 import EditMovieForm, { type EditableMovie } from "./EditMovieForm";
 
-type Movie = EditableMovie;
+type Movie = EditableMovie & { omdbPoster: string | null };
 type MovieEdition = Movie["editions"][number];
 type MovieEditionEntry = { movie: Movie; edition: MovieEdition | null };
+type CatalogEntry =
+  | { type: "collection"; collection: CollectionSummary }
+  | { type: "movie"; entry: MovieEditionEntry };
+
+type CatalogViewState = {
+  view: "grid" | "list";
+  displayMode: "all" | "collections";
+  showCollectionCards: boolean;
+  mediaType: string;
+  search: string;
+  format: string;
+  sort: string;
+  selectedCollectionId: string | null;
+};
+
+type SavedCatalogState = CatalogViewState & { scrollY: number };
 
 type CollectionSummary = {
   id: string;
@@ -19,6 +35,66 @@ type CollectionSummary = {
 };
 
 type CollectionRecord = Pick<CollectionSummary, "id" | "name" | "coverUrl">;
+
+const CATALOG_STATE_KEY = "movieshelf-catalog-state";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function readCatalogState(): SavedCatalogState | null {
+  try {
+    const storedState = window.sessionStorage.getItem(CATALOG_STATE_KEY);
+    if (!storedState) return null;
+
+    const value: unknown = JSON.parse(storedState);
+    if (
+      !isRecord(value) ||
+      (value.view !== "grid" && value.view !== "list") ||
+      (value.displayMode !== "all" && value.displayMode !== "collections") ||
+      typeof value.showCollectionCards !== "boolean" ||
+      typeof value.mediaType !== "string" ||
+      typeof value.search !== "string" ||
+      typeof value.format !== "string" ||
+      typeof value.sort !== "string" ||
+      (value.selectedCollectionId !== undefined &&
+        value.selectedCollectionId !== null &&
+        typeof value.selectedCollectionId !== "string") ||
+      typeof value.scrollY !== "number" ||
+      !Number.isFinite(value.scrollY) ||
+      value.scrollY < 0
+    ) {
+      return null;
+    }
+
+    return {
+      view: value.view,
+      displayMode: value.displayMode,
+      showCollectionCards: value.showCollectionCards,
+      mediaType: value.mediaType,
+      search: value.search,
+      format: value.format,
+      sort: value.sort,
+      selectedCollectionId:
+        typeof value.selectedCollectionId === "string" ? value.selectedCollectionId : null,
+      scrollY: value.scrollY,
+    };
+  } catch (error) {
+    console.error("Could not restore the saved catalogue state.", error);
+    return null;
+  }
+}
+
+function saveCatalogState(state: CatalogViewState, scrollY: number) {
+  try {
+    window.sessionStorage.setItem(
+      CATALOG_STATE_KEY,
+      JSON.stringify({ ...state, scrollY })
+    );
+  } catch (error) {
+    console.error("Could not save the catalogue state.", error);
+  }
+}
 
 function MovieDetailsLink({ movieId, title }: { movieId: string; title: string }) {
   return (
@@ -113,6 +189,14 @@ function sortMovies(items: Movie[], sort: string) {
   });
 }
 
+function sortMoviesByYear(items: Movie[]) {
+  return [...items].sort((a, b) => {
+    if (a.year === null) return b.year === null ? a.title.localeCompare(b.title) : 1;
+    if (b.year === null) return -1;
+    return a.year - b.year || a.title.localeCompare(b.title);
+  });
+}
+
 function expandMovieEditions(movies: Movie[], standaloneOnly = false): MovieEditionEntry[] {
   const entries: MovieEditionEntry[] = [];
 
@@ -146,6 +230,40 @@ function sortCollections(items: CollectionSummary[], sort: string) {
   });
 }
 
+function sortCatalogEntries(items: CatalogEntry[], sort: string) {
+  const getTitle = (item: CatalogEntry) =>
+    item.type === "collection" ? item.collection.name : item.entry.movie.title;
+  const getYear = (item: CatalogEntry) => {
+    if (item.type === "movie") return item.entry.movie.year;
+
+    const years = item.collection.movies
+      .map((movie) => movie.year)
+      .filter((year): year is number => year !== null);
+
+    if (years.length === 0) return null;
+    return years.reduce(
+      (representativeYear, year) =>
+        sort === "YEAR_DESC"
+          ? Math.max(representativeYear, year)
+          : Math.min(representativeYear, year),
+      years[0]
+    );
+  };
+
+  return [...items].sort((a, b) => {
+    if (sort === "YEAR_ASC" || sort === "YEAR_DESC") {
+      const yearDifference = (getYear(a) ?? 0) - (getYear(b) ?? 0);
+      if (yearDifference !== 0) {
+        return sort === "YEAR_DESC" ? -yearDifference : yearDifference;
+      }
+    }
+
+    return sort === "TITLE_DESC"
+      ? getTitle(b).localeCompare(getTitle(a))
+      : getTitle(a).localeCompare(getTitle(b));
+  });
+}
+
 export default function MovieCatalog({
   movies,
   collections,
@@ -156,7 +274,7 @@ export default function MovieCatalog({
   const [view, setView] = useState<"grid" | "list">("grid");
   const [displayMode, setDisplayMode] = useState<"all" | "collections">("all");
   const [showCollectionCards, setShowCollectionCards] = useState(true);
-  const [selectedCollection, setSelectedCollection] = useState<CollectionSummary | null>(null);
+  const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
   const [collectionAddRequest, setCollectionAddRequest] = useState<{
     requestId: number;
     collection: CollectionRecord;
@@ -164,8 +282,110 @@ export default function MovieCatalog({
   const [mediaType, setMediaType] = useState("ALL");
   const [search, setSearch] = useState("");
   const [format, setFormat] = useState("ALL");
-  const [coverFilter, setCoverFilter] = useState("ALL");
   const [sort, setSort] = useState("TITLE_ASC");
+  const [hasRestoredState, setHasRestoredState] = useState(false);
+
+  const catalogViewStateRef = useRef<CatalogViewState>({
+    view,
+    displayMode,
+    showCollectionCards,
+    mediaType,
+    search,
+    format,
+    sort,
+    selectedCollectionId,
+  });
+
+  useEffect(() => {
+    const savedState = readCatalogState();
+    let frame = window.requestAnimationFrame(() => {
+      if (savedState) {
+        setView(savedState.view);
+        setDisplayMode(savedState.displayMode);
+        setShowCollectionCards(savedState.showCollectionCards);
+        setMediaType(savedState.mediaType);
+        setSearch(savedState.search);
+        setFormat(savedState.format);
+        setSort(savedState.sort);
+        setSelectedCollectionId(savedState.selectedCollectionId);
+
+        frame = window.requestAnimationFrame(() => {
+          window.scrollTo(0, savedState.scrollY);
+          setHasRestoredState(true);
+        });
+      } else {
+        setHasRestoredState(true);
+      }
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    catalogViewStateRef.current = {
+      view,
+      displayMode,
+      showCollectionCards,
+      mediaType,
+      search,
+      format,
+      sort,
+      selectedCollectionId,
+    };
+  }, [
+    displayMode,
+    format,
+    mediaType,
+    search,
+    showCollectionCards,
+    selectedCollectionId,
+    sort,
+    view,
+  ]);
+
+  useEffect(() => {
+    if (!hasRestoredState) return;
+
+    saveCatalogState({
+      view,
+      displayMode,
+      showCollectionCards,
+      mediaType,
+      search,
+      format,
+      sort,
+      selectedCollectionId,
+    }, window.scrollY);
+  }, [
+    displayMode,
+    format,
+    hasRestoredState,
+    mediaType,
+    search,
+    showCollectionCards,
+    selectedCollectionId,
+    sort,
+    view,
+  ]);
+
+  useEffect(() => {
+    if (!hasRestoredState) return;
+
+    let frame = 0;
+    const saveScrollPosition = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        saveCatalogState(catalogViewStateRef.current, window.scrollY);
+      });
+    };
+
+    window.addEventListener("scroll", saveScrollPosition, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", saveScrollPosition);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [hasRestoredState]);
 
   const filteredMovies = useMemo(
     () =>
@@ -181,22 +401,14 @@ export default function MovieCatalog({
           })
           .map((movie) => ({
             ...movie,
-            editions: movie.editions.filter((edition) => {
-              if (format !== "ALL" && edition.format !== format) return false;
-              if (coverFilter === "ALL") return true;
-
-              const hasCover = Boolean(edition.coverUrl || edition.collection?.coverUrl);
-              return coverFilter === "WITH_COVER" ? hasCover : !hasCover;
-            }),
+            editions: movie.editions.filter(
+              (edition) => format === "ALL" || edition.format === format
+            ),
           }))
-          .filter((movie) =>
-            format === "ALL" && coverFilter === "ALL"
-              ? true
-              : movie.editions.length > 0
-          ),
+          .filter((movie) => format === "ALL" || movie.editions.length > 0),
         sort
       ),
-    [coverFilter, format, mediaType, movies, search, sort]
+    [format, mediaType, movies, search, sort]
   );
 
   const filteredMovieEntries = useMemo(
@@ -217,6 +429,8 @@ export default function MovieCatalog({
     () => sortCollections(buildCollections(movies, collections), sort),
     [collections, movies, sort]
   );
+  const selectedCollection =
+    allCollections.find((collection) => collection.id === selectedCollectionId) ?? null;
   const filteredCollections = useMemo(
     () => {
       const collectionsWithMatchingMovies = new Set(
@@ -235,9 +449,33 @@ export default function MovieCatalog({
     },
     [allCollections, filteredMovies, search, sort]
   );
+  const catalogEntries = useMemo(() => {
+    const movieEntries = showCollectionCards ? standaloneMovieEntries : filteredMovieEntries;
+    const entries: CatalogEntry[] = movieEntries.map((entry) => ({
+      type: "movie",
+      entry,
+    }));
+
+    if (showCollectionCards) {
+      entries.push(
+        ...filteredCollections.map((collection) => ({
+          type: "collection" as const,
+          collection,
+        }))
+      );
+    }
+
+    return sortCatalogEntries(entries, sort);
+  }, [
+    filteredCollections,
+    filteredMovieEntries,
+    showCollectionCards,
+    sort,
+    standaloneMovieEntries,
+  ]);
 
   const selectedCollectionMovies = useMemo(() => {
-    return selectedCollection?.movies ?? [];
+    return sortMoviesByYear(selectedCollection?.movies ?? []);
   }, [selectedCollection]);
 
   const totalDisplayCount =
@@ -254,6 +492,41 @@ export default function MovieCatalog({
         ? allCollections.length + allStandaloneMovieEntryCount
         : allMovieEntryCount;
 
+  const openCollection = (collectionId: string) => {
+    const collection = allCollections.find((item) => item.id === collectionId);
+    if (!collection) {
+      console.error(`Collection ${collectionId} was not found in the catalogue.`);
+      return;
+    }
+
+    setSelectedCollectionId(collection.id);
+  };
+
+  const renderCollectionLink = (collection: NonNullable<MovieEdition["collection"]>) => (
+    <button
+      type="button"
+      onClick={() => openCollection(collection.id)}
+      aria-label={`Apri il cofanetto ${collection.name}`}
+      className="mt-2 inline-flex w-full items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-left text-sm font-semibold text-amber-950 transition hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="mt-0.5 h-4 w-4 shrink-0"
+      >
+        <path d="m12 3 8 4-8 4-8-4 8-4Z" />
+        <path d="m4 12 8 4 8-4" />
+        <path d="m4 17 8 4 8-4" />
+      </svg>
+      <span className="min-w-0 flex-1 break-words">{collection.name}</span>
+    </button>
+  );
+
   const renderCollectionCard = (collection: CollectionSummary, compact = false) => {
     const collectionCover = collection.coverUrl;
 
@@ -262,7 +535,7 @@ export default function MovieCatalog({
         <button
           key={collection.id}
           type="button"
-          onClick={() => setSelectedCollection(collection)}
+          onClick={() => setSelectedCollectionId(collection.id)}
           className="flex w-full items-center gap-4 border rounded-lg p-3 text-left text-foreground"
         >
           {collectionCover ? (
@@ -278,6 +551,9 @@ export default function MovieCatalog({
           )}
 
           <div>
+            <span className="mb-1 inline-flex rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+              Cofanetto
+            </span>
             <h2 className="font-bold text-lg text-foreground">{collection.name}</h2>
             <p className="text-sm text-foreground opacity-75">{collection.movieCount} film</p>
           </div>
@@ -289,7 +565,7 @@ export default function MovieCatalog({
       <button
         key={collection.id}
         type="button"
-        onClick={() => setSelectedCollection(collection)}
+        onClick={() => setSelectedCollectionId(collection.id)}
         className="border rounded-lg p-3 text-left text-foreground transition hover:shadow-md"
       >
         {collectionCover ? (
@@ -304,6 +580,9 @@ export default function MovieCatalog({
           </div>
         )}
 
+        <span className="mt-3 inline-flex w-fit rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+          Cofanetto
+        </span>
         <h2 className="font-bold mt-3 text-foreground">{collection.name}</h2>
         <p className="text-sm text-foreground opacity-75">{collection.movieCount} film</p>
       </button>
@@ -311,7 +590,7 @@ export default function MovieCatalog({
   };
 
   const renderMovieCard = ({ movie, edition }: MovieEditionEntry) => {
-    const cover = edition?.coverUrl ?? edition?.collection?.coverUrl ?? null;
+    const cover = edition?.coverUrl ?? (edition?.collection ? movie.omdbPoster : null);
 
     return (
       <div key={edition?.id ?? movie.id} className="relative flex h-full flex-col rounded-lg border p-3">
@@ -340,7 +619,7 @@ export default function MovieCatalog({
               <div className="mt-2 text-xs text-slate-600">
                 <p>{edition.format}{edition.editionTitle ? ` · ${edition.editionTitle}` : ""}</p>
                 <p>Barcode: {edition.barcode ?? "Non disponibile"}</p>
-                {edition.collection && <p>Collection: {edition.collection.name}</p>}
+                {edition.collection && renderCollectionLink(edition.collection)}
               </div>
             ) : (
               <p className="mt-2 text-xs text-slate-500">Nessuna edizione fisica</p>
@@ -354,7 +633,7 @@ export default function MovieCatalog({
   };
 
   const renderMovieListItem = ({ movie, edition }: MovieEditionEntry) => {
-    const cover = edition?.coverUrl ?? edition?.collection?.coverUrl ?? null;
+    const cover = edition?.coverUrl ?? (edition?.collection ? movie.omdbPoster : null);
 
     return (
       <div key={edition?.id ?? movie.id} className="relative flex gap-4 rounded-lg border p-3">
@@ -381,7 +660,7 @@ export default function MovieCatalog({
             <div className="mt-2 text-sm text-slate-600">
               <p>{edition.format}{edition.editionTitle ? ` · ${edition.editionTitle}` : ""}</p>
               <p>Barcode: {edition.barcode ?? "Non disponibile"}</p>
-              {edition.collection && <p>Collection: {edition.collection.name}</p>}
+              {edition.collection && renderCollectionLink(edition.collection)}
             </div>
           ) : (
             <p className="mt-2 text-sm text-slate-500">Nessuna edizione fisica</p>
@@ -423,16 +702,6 @@ export default function MovieCatalog({
           <option value="DVD">DVD</option>
           <option value="BLURAY">Blu-ray</option>
           <option value="UHD4K">4K UHD</option>
-        </select>
-
-        <select
-          value={coverFilter}
-          onChange={(e) => setCoverFilter(e.target.value)}
-          className="border rounded p-2"
-        >
-          <option value="ALL">Tutte le cover</option>
-          <option value="WITH_COVER">Con cover</option>
-          <option value="WITHOUT_COVER">Senza cover</option>
         </select>
 
         <select
@@ -530,13 +799,27 @@ export default function MovieCatalog({
           )}
 
           {selectedCollection && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
-              <div className="w-full max-w-3xl rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl text-slate-100">
-                <div className="mb-4 flex items-center justify-between gap-4">
-                  <h3 className="text-2xl font-bold text-white">{selectedCollection.name}</h3>
+            <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4">
+              <div className="my-auto max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl">
+                <div className="mb-5 flex items-start gap-4">
+                  {selectedCollection.coverUrl ? (
+                    <img
+                      src={selectedCollection.coverUrl}
+                      alt={`Copertina di ${selectedCollection.name}`}
+                      className="h-28 w-20 shrink-0 rounded object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-28 w-20 shrink-0 items-center justify-center rounded bg-slate-700 text-xs text-slate-200">
+                      No cover
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-2xl font-bold text-white">{selectedCollection.name}</h3>
+                    <p className="mt-1 text-sm text-slate-300">{selectedCollection.movieCount} film</p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setSelectedCollection(null)}
+                    onClick={() => setSelectedCollectionId(null)}
                     className="rounded border border-slate-600 bg-slate-800 px-3 py-1 text-sm font-medium text-slate-100 hover:bg-slate-700"
                   >
                     Chiudi
@@ -547,8 +830,7 @@ export default function MovieCatalog({
                   {selectedCollectionMovies.map((movie) => {
                     const cover =
                       movie.editions.find((edition) => edition.coverUrl)?.coverUrl ??
-                      movie.editions.find((edition) => edition.collection?.coverUrl)?.collection?.coverUrl ??
-                      null;
+                      movie.omdbPoster;
 
                     return (
                       <div key={movie.id} className="relative flex gap-3 rounded border border-slate-700 bg-slate-800 p-3 text-slate-100">
@@ -589,7 +871,7 @@ export default function MovieCatalog({
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedCollection(null);
+                      setSelectedCollectionId(null);
                       setCollectionAddRequest((request) => ({
                         requestId: (request?.requestId ?? 0) + 1,
                         collection: {
@@ -612,32 +894,23 @@ export default function MovieCatalog({
 
       {displayMode === "all" && (
         <>
-          {showCollectionCards && filteredCollections.length > 0 && (
-            <div className="mb-8">
-              <h3 className="mb-4 text-lg font-semibold text-foreground">Collezioni</h3>
-              {view === "grid" ? (
-                <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6">
-                  {filteredCollections.map((collection) => renderCollectionCard(collection))}
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {filteredCollections.map((collection) => renderCollectionCard(collection, true))}
-                </div>
+          {view === "grid" ? (
+            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6">
+              {catalogEntries.map((item) =>
+                item.type === "collection"
+                  ? renderCollectionCard(item.collection)
+                  : renderMovieCard(item.entry)
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {catalogEntries.map((item) =>
+                item.type === "collection"
+                  ? renderCollectionCard(item.collection, true)
+                  : renderMovieListItem(item.entry)
               )}
             </div>
           )}
-
-          <div>
-            {view === "grid" ? (
-              <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6">
-                {standaloneMovieEntries.map((entry) => renderMovieCard(entry))}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {standaloneMovieEntries.map((entry) => renderMovieListItem(entry))}
-              </div>
-            )}
-          </div>
         </>
       )}
 

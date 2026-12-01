@@ -12,6 +12,7 @@ export default async function Home() {
       select: {
         id: true,
         title: true,
+        imdbId: true,
         year: true,
         director: true,
         mediaType: true,
@@ -50,6 +51,27 @@ export default async function Home() {
     prisma.physicalEdition.count(),
   ]);
 
+  const collectionMovieImdbIds = Array.from(
+    new Set(
+      movies.flatMap((movie) =>
+        movie.editions.some((edition) => edition.collection && !edition.coverUrl) && movie.imdbId
+          ? [movie.imdbId]
+          : []
+      )
+    )
+  );
+  const omdbPosters = collectionMovieImdbIds.length > 0
+    ? await prisma.omdbTitle.findMany({
+        where: { imdbId: { in: collectionMovieImdbIds } },
+        select: { imdbId: true, poster: true },
+      })
+    : [];
+  const posterByImdbId = new Map(omdbPosters.map(({ imdbId, poster }) => [imdbId, poster]));
+  const catalogMovies = movies.map((movie) => ({
+    ...movie,
+    omdbPoster: movie.imdbId ? posterByImdbId.get(movie.imdbId) ?? null : null,
+  }));
+
   const movieCount = movies.filter(
     m => m.mediaType === "MOVIE"
   ).length;
@@ -70,7 +92,7 @@ export default async function Home() {
         </p>
       </div>
 
-      <MovieCatalog movies={movies} collections={collections} />
+      <MovieCatalog movies={catalogMovies} collections={collections} />
     </main>
   );
 }

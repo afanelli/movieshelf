@@ -68,7 +68,7 @@ export default async function MovieDetailPage({ params }: MovieDetailPageProps) 
     <main className="mx-auto min-h-screen max-w-4xl px-5 py-8 text-slate-100">
       <Link href="/" className="inline-flex items-center gap-2 text-sm text-sky-300 hover:underline">
         <span aria-hidden="true">←</span>
-        Torna al catalogo
+        Indietro
       </Link>
 
       <article className="mt-6 rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-xl sm:p-8">

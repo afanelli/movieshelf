@@ -115,7 +115,7 @@ This is the structure reconstructed from previous development discussions. Alway
 **`web/app/components/MovieCatalog.tsx`**
 - Main client-side catalogue component.
 - Responsible for rendering the catalogue and managing user interactions.
-- Previously implemented functionality includes search, format filters, cover filters, sorting and grid/list display.
+- Previously implemented functionality includes search, format filters, sorting and grid/list display.
 - This is the main component to extend for the new collection display modes.
 
 **`importer/src/import-covers.ts`**
@@ -259,13 +259,12 @@ Previously implemented frontend capabilities:
 - Grid and list display.
 - Text search.
 - Filtering by physical format.
-- Filtering by cover availability.
 - Filtering by media type.
 - Sorting.
 - Display of movie cover images.
 - Switching between a complete catalogue view and the collection view.
 - Collection cards and a collection detail modal.
-- Standalone edition display logic is implemented at code level, but its behavior in every mode still needs verification and possible correction.
+- Collection modal context is restored when returning from a movie detail page opened inside that modal.
 
 Main implementation:
 - `web/app/page.tsx`
@@ -433,7 +432,7 @@ Set `OMDB_API_KEY` in `web/.env`; never print or commit the key. The cache migra
 
 ## 6. Configurable collection display
 
-This feature is partially implemented and should be treated as a correctness/edge-case cleanup rather than a fresh implementation.
+Collection display and modal behavior are implemented; preserve these rules when extending the catalogue.
 
 ### Required display modes
 
@@ -446,23 +445,25 @@ The catalogue has two main modes:
 
 The implementation combines collection cards and standalone entries:
 - A toggle controls whether collection cards are displayed.
-- With collection cards enabled, standalone editions are shown with collection cards.
-- Collected editions are represented through collection cards.
-- Individual cards/list rows show the collection name for the edition.
-
-Current limitation: with `showCollectionCards = false`, the UI uses `standaloneMovieEntries`, which skips editions linked to collections. It does not currently mean “show all individual entries”.
+- With collection cards enabled, standalone editions are shown with collection cards, ordered together by the selected sort.
+- With collection cards disabled, all movie entries are shown individually, including editions linked to collections.
+- Cards/list rows show the collection name as a prominent button that opens the collection modal.
+- For a movie entry linked to a collection, its edition cover takes precedence, followed by its cached OMDb poster; the collection cover is not used as a fallback in this mode.
 
 #### Mode B: Collezioni
 
 A collection-only mode and collection cards are implemented.
 Selecting a card opens a modal showing:
-- Collection name and cover.
+- Collection cover and name.
 - Distinct movies associated with the collection.
 - Movie cover fallback, year and director.
 - Season numbers for TV series editions.
 - A button to add another film to that collection.
 
 The modal does not currently expose all edition fields such as format, barcode, edition type and quantity.
+In the modal, a movie's own edition cover is used first; if it is missing, its cached OMDb poster is the fallback.
+
+The catalogue view, filters, sorting, active collection modal and scroll position are saved in `sessionStorage` and restored when returning from a movie detail page. Movie detail links use Next.js's default scroll-to-top behavior; the catalogue restores its prior state when revisited.
 
 ### Important edge cases
 
