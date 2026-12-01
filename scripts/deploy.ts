@@ -38,6 +38,7 @@ function deploy() {
   // 3. Transfer image to Raspberry Pi
   const remoteTar = `${REMOTE_DIR}/movieshelf-web.tar`;
   run("scp", [TAR_FILE, `${PI_HOST}:${remoteTar}`]);
+  run("scp", ["docker-compose.yml", `${PI_HOST}:${REMOTE_DIR}/docker-compose.yml`]);
 
   // 4. Load image and restart application
   const remoteCommand =

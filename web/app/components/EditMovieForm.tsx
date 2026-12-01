@@ -35,9 +35,11 @@ const fieldClassName =
 export default function EditMovieForm({
   movie,
   instanceId = movie.id,
+  triggerClassName,
 }: {
   movie: EditableMovie;
   instanceId?: string;
+  triggerClassName?: string;
 }) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
@@ -81,7 +83,7 @@ export default function EditMovieForm({
           setIsSuccess(false);
           setIsOpen(true);
         }}
-        className="absolute right-2 top-2 z-10 rounded-full border border-slate-600/70 bg-slate-950/75 p-2 text-slate-300 opacity-80 transition hover:bg-slate-800 hover:text-white hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+        className={triggerClassName ?? "absolute right-2 top-2 z-10 rounded-full border border-slate-600/70 bg-slate-950/75 p-2 text-slate-300 opacity-80 transition hover:bg-slate-800 hover:text-white hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"}
       >
         <svg
           aria-hidden="true"

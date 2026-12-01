@@ -32,6 +32,7 @@ services:
     environment:
       DATABASE_URL: postgresql://movieshelf:movieshelf@postgres:5432/movieshelf
       NODE_ENV: production
+      OMDB_API_KEY: ${OMDB_API_KEY:-}
 
     ports:
       - "3000:3000"

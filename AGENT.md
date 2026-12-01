@@ -425,11 +425,11 @@ The latest `npm run export:missing-imdb` wrote those five records to `importer/o
 
 The detail route is implemented at `web/app/movies/[movieId]/page.tsx`. Catalogue cards and collection movie entries link to it. It displays the OMDb poster, title type, year, age rating, release date, runtime, country, genre, director, writers, plot, cast, IMDb rating and votes, Metascore, and other OMDb ratings. Titles without an IMDb ID and unavailable OMDb data have explicit fallbacks.
 
-`web/lib/omdb.ts` retrieves details on demand using `OMDB_API_KEY` from `web/.env`. Successful responses are stored in the `OmdbTitle` Prisma model, keyed by IMDb ID; repeated Movie records sharing that IMDb ID reuse the same row. The database is the canonical cache: the external fetch uses `cache: "no-store"`, successful responses are read from the database on later visits, and failed/unavailable responses are not cached. There is no automatic expiration or refresh; a cached title remains as first fetched unless a deliberate refresh mechanism is added.
+`web/lib/omdb.ts` retrieves details on demand using `OMDB_API_KEY`. For local development, set it in `web/.env`; in production, set it in the root `.env` in the Raspberry Pi deployment directory. Docker Compose passes it to the web container. The deployment script does not copy environment files or secrets. Successful responses are stored in the `OmdbTitle` Prisma model, keyed by IMDb ID; repeated Movie records sharing that IMDb ID reuse the same row. The database is the canonical cache: the external fetch uses `cache: "no-store"`, successful responses are read from the database on later visits, and failed/unavailable responses are not cached. There is no automatic expiration or refresh; a cached title remains as first fetched unless a deliberate refresh mechanism is added.
 
 The `OmdbTitle` model stores normalized OMDb fields and all ratings in a JSON column. It is intentionally independent of `Movie`, because an IMDb ID can be present before its OMDb details have been fetched and can be shared by multiple Movie records.
 
-Set `OMDB_API_KEY` in `web/.env`; never print or commit the key. The cache migration is `20261201135942_add_omdb_title_cache`; it has been applied to the local database. Apply it to other environments with `npx prisma migrate deploy`, then regenerate Prisma Client when needed.
+Set `OMDB_API_KEY` in `web/.env` for local development and in the Raspberry Pi deployment directory's root `.env` for production; never print or commit the key. The cache migration is `20261201135942_add_omdb_title_cache`; it has been applied to the local database. Apply it to other environments with `npx prisma migrate deploy`, then regenerate Prisma Client when needed.
 
 ## 6. Configurable collection display
 
@@ -466,6 +466,7 @@ In the modal, a movie's own edition cover is used first; if it is missing, its c
 
 The catalogue view, filters, sorting, active collection modal and scroll position are saved in `sessionStorage` and restored when returning from a movie detail page. Movie detail links use Next.js's default scroll-to-top behavior; the catalogue restores its prior state when revisited.
 The filter, sort and display controls are grouped in a dark, collapsible panel, closed on a fresh visit and restored after catalogue navigation.
+The layout selector offers Copertine, Lista and Scaffale. Scaffale uses compact 96px-wide tiles showing only the poster and title; the poster/title opens movie details, edit remains available as a small overlay action, and a box-set icon opens its collection modal. Collection tiles in this view show only their cover and name.
 
 ### Important edge cases
 
@@ -641,12 +642,15 @@ The script:
 - Builds a Docker image for `linux/arm64`.
 - Exports it to `movieshelf-web.tar`.
 - Transfers it to the Raspberry Pi with `scp`.
+- Transfers the Compose file, but not environment files or secrets.
 - Loads the image with `docker load`.
 - Restarts the `web` service with `docker compose up -d --no-deps web`.
 
 Configure `.env.deploy` from `.env.deploy.example` with:
 - `DEPLOY_HOST`
 - `DEPLOY_REMOTE_DIR`
+
+Set `OMDB_API_KEY` in a root `.env` file inside `DEPLOY_REMOTE_DIR` on the Raspberry Pi. This is separate from local `web/.env` and `.env.deploy`; neither is transferred by the deploy script. The Compose file passes the value into the web container.
 
 The Docker setup uses:
 - PostgreSQL 17.

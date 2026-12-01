@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import AddCatalogItem from "./AddCatalogItem";
 import EditMovieForm, { type EditableMovie } from "./EditMovieForm";
 
@@ -13,7 +14,7 @@ type CatalogEntry =
   | { type: "movie"; entry: MovieEditionEntry };
 
 type CatalogViewState = {
-  view: "grid" | "list";
+  view: "grid" | "list" | "shelf";
   displayMode: "all" | "collections";
   showCollectionCards: boolean;
   mediaType: string;
@@ -51,7 +52,7 @@ function readCatalogState(): SavedCatalogState | null {
     const value: unknown = JSON.parse(storedState);
     if (
       !isRecord(value) ||
-      (value.view !== "grid" && value.view !== "list") ||
+      (value.view !== "grid" && value.view !== "list" && value.view !== "shelf") ||
       (value.displayMode !== "all" && value.displayMode !== "collections") ||
       typeof value.showCollectionCards !== "boolean" ||
       typeof value.mediaType !== "string" ||
@@ -274,7 +275,7 @@ export default function MovieCatalog({
   movies: Movie[];
   collections: CollectionRecord[];
 }) {
-  const [view, setView] = useState<"grid" | "list">("grid");
+  const [view, setView] = useState<CatalogViewState["view"]>("grid");
   const [displayMode, setDisplayMode] = useState<"all" | "collections">("all");
   const [showCollectionCards, setShowCollectionCards] = useState(true);
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
@@ -537,8 +538,62 @@ export default function MovieCatalog({
     </button>
   );
 
-  const renderCollectionCard = (collection: CollectionSummary, compact = false) => {
+  const renderShelfCollectionLink = (collection: NonNullable<MovieEdition["collection"]>) => (
+    <button
+      type="button"
+      onClick={() => openCollection(collection.id)}
+      aria-label={`Apri il cofanetto ${collection.name}`}
+      title={`Apri il cofanetto ${collection.name}`}
+      className="absolute bottom-1 left-1 z-10 rounded-full border border-slate-600/70 bg-slate-950/85 p-1.5 text-slate-200 transition hover:bg-slate-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-3.5 w-3.5"
+      >
+        <path d="m12 3 8 4-8 4-8-4 8-4Z" />
+        <path d="m4 12 8 4 8-4" />
+        <path d="m4 17 8 4 8-4" />
+      </svg>
+    </button>
+  );
+
+  const renderCollectionCard = (collection: CollectionSummary, compact = false, shelf = false) => {
     const collectionCover = collection.coverUrl;
+
+    if (shelf) {
+      return (
+        <button
+          key={collection.id}
+          type="button"
+          onClick={() => setSelectedCollectionId(collection.id)}
+          className="group w-24 shrink-0 text-left text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+        >
+          {collectionCover ? (
+            <Image
+              src={collectionCover}
+              alt={collection.name}
+              width={96}
+              height={144}
+              unoptimized
+              className="aspect-[2/3] w-full rounded object-cover shadow-sm transition group-hover:shadow-md"
+            />
+          ) : (
+            <div className="flex aspect-[2/3] w-full items-center justify-center rounded bg-slate-800 text-center text-[10px] text-slate-400">
+              No cover
+            </div>
+          )}
+          <span title={collection.name} className="mt-1 line-clamp-2 block min-h-8 text-center text-xs leading-4">
+            {collection.name}
+          </span>
+        </button>
+      );
+    }
 
     if (compact) {
       return (
@@ -638,6 +693,44 @@ export default function MovieCatalog({
         </div>
         <MovieDetailsLink movieId={movie.id} title={movie.title} />
         <EditMovieForm movie={movie} instanceId={edition?.id ?? movie.id} />
+      </div>
+    );
+  };
+
+  const renderMovieShelfItem = ({ movie, edition }: MovieEditionEntry) => {
+    const cover = edition?.coverUrl ?? (edition?.collection ? movie.omdbPoster : null);
+
+    return (
+      <div key={edition?.id ?? movie.id} className="group relative w-24 shrink-0">
+        <Link
+          href={`/movies/${movie.id}`}
+          aria-label={`Apri i dettagli di ${movie.title}`}
+          className="block rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+        >
+          {cover ? (
+            <Image
+              src={cover}
+              alt={movie.title}
+              width={96}
+              height={144}
+              unoptimized
+              className="aspect-[2/3] w-full rounded object-cover shadow-sm transition group-hover:shadow-md"
+            />
+          ) : (
+            <div className="flex aspect-[2/3] w-full items-center justify-center rounded bg-slate-800 text-center text-[10px] text-slate-400">
+              No cover
+            </div>
+          )}
+          <span title={movie.title} className="mt-1 line-clamp-2 block min-h-8 text-center text-xs leading-4 text-slate-100">
+            {movie.title}
+          </span>
+        </Link>
+        <EditMovieForm
+          movie={movie}
+          instanceId={edition?.id ?? movie.id}
+          triggerClassName="absolute right-1 top-1 z-10 rounded-full border border-slate-600/70 bg-slate-950/85 p-1 text-slate-200 transition hover:bg-slate-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 [&_svg]:h-3 [&_svg]:w-3"
+        />
+        {edition?.collection && renderShelfCollectionLink(edition.collection)}
       </div>
     );
   };
@@ -870,7 +963,7 @@ export default function MovieCatalog({
               <div
                 role="group"
                 aria-label="Visualizzazione catalogo"
-                className="inline-flex w-fit rounded-xl bg-slate-800 p-1"
+                className="inline-flex w-fit flex-wrap rounded-xl bg-slate-800 p-1"
               >
                 <button
                   type="button"
@@ -896,6 +989,18 @@ export default function MovieCatalog({
                 >
                   Lista
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={view === "shelf"}
+                  onClick={() => setView("shelf")}
+                  className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+                    view === "shelf"
+                      ? "bg-slate-700 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                  }`}
+                >
+                  Scaffale
+                </button>
               </div>
             </div>
           </div>
@@ -916,9 +1021,13 @@ export default function MovieCatalog({
               <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6">
                 {filteredCollections.map((collection) => renderCollectionCard(collection))}
               </div>
-            ) : (
+            ) : view === "list" ? (
               <div className="space-y-3">
                 {filteredCollections.map((collection) => renderCollectionCard(collection, true))}
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-x-3 gap-y-4">
+                {filteredCollections.map((collection) => renderCollectionCard(collection, false, true))}
               </div>
             )
           )}
@@ -1027,12 +1136,20 @@ export default function MovieCatalog({
                   : renderMovieCard(item.entry)
               )}
             </div>
-          ) : (
+          ) : view === "list" ? (
             <div className="space-y-3">
               {catalogEntries.map((item) =>
                 item.type === "collection"
                   ? renderCollectionCard(item.collection, true)
                   : renderMovieListItem(item.entry)
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-x-3 gap-y-4">
+              {catalogEntries.map((item) =>
+                item.type === "collection"
+                  ? renderCollectionCard(item.collection, false, true)
+                  : renderMovieShelfItem(item.entry)
               )}
             </div>
           )}
