@@ -1,7 +1,11 @@
 type OmdbResponse = {
   Response: string;
   Error?: string;
+  Poster?: string;
+  Type?: string;
   Year?: string;
+  Rated?: string;
+  Released?: string;
   Genre?: string;
   Director?: string;
   Writer?: string;
@@ -11,11 +15,16 @@ type OmdbResponse = {
   Country?: string;
   imdbRating?: string;
   imdbVotes?: string;
+  Metascore?: string;
   Ratings?: { Source?: string; Value?: string }[];
 };
 
 export type OmdbDetails = {
+  poster: string | null;
+  type: string | null;
   year: string | null;
+  rated: string | null;
+  released: string | null;
   genres: string | null;
   director: string | null;
   writers: string | null;
@@ -25,6 +34,7 @@ export type OmdbDetails = {
   country: string | null;
   rating: string | null;
   votes: string | null;
+  metascore: string | null;
   otherRatings: { source: string; value: string }[];
 };
 
@@ -74,7 +84,11 @@ export async function fetchOmdbDetails(imdbId: string): Promise<OmdbDetailsResul
     return {
       kind: "details",
       details: {
+        poster: valueOrNull(data.Poster),
+        type: valueOrNull(data.Type),
         year: valueOrNull(data.Year),
+        rated: valueOrNull(data.Rated),
+        released: valueOrNull(data.Released),
         genres: valueOrNull(data.Genre),
         director: valueOrNull(data.Director),
         writers: valueOrNull(data.Writer),
@@ -84,9 +98,12 @@ export async function fetchOmdbDetails(imdbId: string): Promise<OmdbDetailsResul
         country: valueOrNull(data.Country),
         rating: valueOrNull(data.imdbRating),
         votes: valueOrNull(data.imdbVotes),
+        metascore: valueOrNull(data.Metascore),
         otherRatings: (data.Ratings ?? [])
           .filter((rating): rating is { Source: string; Value: string } =>
-            rating.Source !== "Internet Movie Database" && Boolean(rating.Source && rating.Value)
+            rating.Source !== "Internet Movie Database" &&
+            rating.Source !== "Metacritic" &&
+            Boolean(rating.Source && rating.Value)
           )
           .map(({ Source, Value }) => ({ source: Source, value: Value })),
       },

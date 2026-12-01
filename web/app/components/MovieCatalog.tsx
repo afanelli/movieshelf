@@ -20,6 +20,32 @@ type CollectionSummary = {
 
 type CollectionRecord = Pick<CollectionSummary, "id" | "name" | "coverUrl">;
 
+function MovieDetailsLink({ movieId, title }: { movieId: string; title: string }) {
+  return (
+    <Link
+      href={`/movies/${movieId}`}
+      className="absolute right-11 top-2 z-10 rounded-full border border-slate-600/70 bg-slate-950/75 p-2 text-slate-300 opacity-80 transition hover:bg-slate-800 hover:text-white hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+      aria-label={`Dettagli IMDb di ${title}`}
+      title={`Dettagli IMDb di ${title}`}
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-4 w-4"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5" />
+        <path d="M12 8h.01" />
+      </svg>
+    </Link>
+  );
+}
+
 function buildCollections(
   items: Movie[],
   knownCollections: CollectionRecord[] = []
@@ -288,7 +314,7 @@ export default function MovieCatalog({
     const cover = edition?.coverUrl ?? edition?.collection?.coverUrl ?? null;
 
     return (
-      <div key={edition?.id ?? movie.id} className="border rounded-lg p-3">
+      <div key={edition?.id ?? movie.id} className="relative flex h-full flex-col rounded-lg border p-3">
         {cover ? (
           <img
             src={cover}
@@ -301,30 +327,27 @@ export default function MovieCatalog({
           </div>
         )}
 
-        <h2 className="font-bold mt-3">{movie.title}</h2>
-        <Link
-          href={`/movies/${movie.id}`}
-          className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:underline"
-          aria-label={`Dettagli IMDb di ${movie.title}`}
-        >
-          <span aria-hidden="true">ⓘ</span>
-          Dettagli IMDb
-        </Link>
-        {movie.mediaType === "TV_SERIES" && edition?.seasonNumber && (
-          <p className="text-sm">Stagione: {edition.seasonNumber}</p>
-        )}
-        <p className="text-sm">{movie.year}</p>
-        <p className="text-sm">{movie.director}</p>
+        <div className="flex flex-1 flex-col pt-3">
+          <h2 className="min-h-12 font-bold">{movie.title}</h2>
+          <div className="flex-1">
+            {movie.mediaType === "TV_SERIES" && edition?.seasonNumber && (
+              <p className="text-sm">Stagione: {edition.seasonNumber}</p>
+            )}
+            {movie.year && <p className="text-sm">{movie.year}</p>}
+            {movie.director && <p className="text-sm">{movie.director}</p>}
 
-        {edition ? (
-          <div className="mt-2 text-xs text-slate-600">
-            <p>{edition.format}{edition.editionTitle ? ` · ${edition.editionTitle}` : ""}</p>
-            <p>Barcode: {edition.barcode ?? "Non disponibile"}</p>
-            {edition.collection && <p>Collection: {edition.collection.name}</p>}
+            {edition ? (
+              <div className="mt-2 text-xs text-slate-600">
+                <p>{edition.format}{edition.editionTitle ? ` · ${edition.editionTitle}` : ""}</p>
+                <p>Barcode: {edition.barcode ?? "Non disponibile"}</p>
+                {edition.collection && <p>Collection: {edition.collection.name}</p>}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-slate-500">Nessuna edizione fisica</p>
+            )}
           </div>
-        ) : (
-          <p className="mt-2 text-xs text-slate-500">Nessuna edizione fisica</p>
-        )}
+        </div>
+        <MovieDetailsLink movieId={movie.id} title={movie.title} />
         <EditMovieForm movie={movie} instanceId={edition?.id ?? movie.id} />
       </div>
     );
@@ -334,7 +357,7 @@ export default function MovieCatalog({
     const cover = edition?.coverUrl ?? edition?.collection?.coverUrl ?? null;
 
     return (
-      <div key={edition?.id ?? movie.id} className="flex gap-4 border rounded-lg p-3">
+      <div key={edition?.id ?? movie.id} className="relative flex gap-4 rounded-lg border p-3">
         {cover ? (
           <img
             src={cover}
@@ -347,16 +370,8 @@ export default function MovieCatalog({
           </div>
         )}
 
-        <div>
+        <div className="min-w-0 flex-1 pr-20">
           <h2 className="font-bold text-lg">{movie.title}</h2>
-          <Link
-            href={`/movies/${movie.id}`}
-            className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:underline"
-            aria-label={`Dettagli IMDb di ${movie.title}`}
-          >
-            <span aria-hidden="true">ⓘ</span>
-            Dettagli IMDb
-          </Link>
           {movie.mediaType === "TV_SERIES" && edition?.seasonNumber && (
             <p className="text-sm">Stagione: {edition.seasonNumber}</p>
           )}
@@ -373,6 +388,7 @@ export default function MovieCatalog({
           )}
           <EditMovieForm movie={movie} instanceId={edition?.id ?? movie.id} />
         </div>
+        <MovieDetailsLink movieId={movie.id} title={movie.title} />
       </div>
     );
   };
@@ -535,7 +551,7 @@ export default function MovieCatalog({
                       null;
 
                     return (
-                      <div key={movie.id} className="flex gap-3 rounded border border-slate-700 bg-slate-800 p-3 text-slate-100">
+                      <div key={movie.id} className="relative flex gap-3 rounded border border-slate-700 bg-slate-800 p-3 text-slate-100">
                         {cover ? (
                           <img src={cover} alt={movie.title} className="h-24 w-16 object-cover rounded" />
                         ) : (
@@ -544,16 +560,8 @@ export default function MovieCatalog({
                           </div>
                         )}
 
-                        <div>
+                        <div className="min-w-0 flex-1 pr-20">
                           <h4 className="font-semibold text-white">{movie.title}</h4>
-                          <Link
-                            href={`/movies/${movie.id}`}
-                            className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-sky-300 hover:underline"
-                            aria-label={`Dettagli IMDb di ${movie.title}`}
-                          >
-                            <span aria-hidden="true">ⓘ</span>
-                            Dettagli IMDb
-                          </Link>
                           {movie.mediaType === "TV_SERIES" && (() => {
                             const seasonNumbers = Array.from(new Set(
                               movie.editions
@@ -570,6 +578,7 @@ export default function MovieCatalog({
                           })()}
                           <p className="text-sm text-slate-300">{movie.year}</p>
                           <p className="text-sm text-slate-300">{movie.director}</p>
+                          <MovieDetailsLink movieId={movie.id} title={movie.title} />
                           <EditMovieForm movie={movie} />
                         </div>
                       </div>

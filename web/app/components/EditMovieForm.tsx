@@ -73,15 +73,29 @@ export default function EditMovieForm({
     <>
       <button
         type="button"
+        aria-label={`Modifica ${movie.title}`}
+        title={`Modifica ${movie.title}`}
         onClick={() => {
           setMediaType(movie.mediaType);
           setMessage("");
           setIsSuccess(false);
           setIsOpen(true);
         }}
-        className="mt-3 rounded border border-slate-500 px-3 py-1 text-sm font-medium hover:bg-slate-800"
+        className="absolute right-2 top-2 z-10 rounded-full border border-slate-600/70 bg-slate-950/75 p-2 text-slate-300 opacity-80 transition hover:bg-slate-800 hover:text-white hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
       >
-        Modifica
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-4 w-4"
+        >
+          <path d="m15 5 4 4" />
+          <path d="M4 20h4l11-11a2.1 2.1 0 0 0-4-4L4 16v4Z" />
+        </svg>
       </button>
 
       {isOpen && (

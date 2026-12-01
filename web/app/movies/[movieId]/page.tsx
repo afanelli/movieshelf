@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { prisma } from "@/lib/prisma";
@@ -46,6 +47,13 @@ export default async function MovieDetailPage({ params }: MovieDetailPageProps) 
           votes: details.votes,
         }]
       : []),
+    ...(details?.metascore
+      ? [{
+          source: "Metascore",
+          value: `${details.metascore}/100`,
+          votes: null,
+        }]
+      : []),
     ...(details?.otherRatings.map((rating) => ({
       ...rating,
       votes: null,
@@ -60,31 +68,59 @@ export default async function MovieDetailPage({ params }: MovieDetailPageProps) 
       </Link>
 
       <article className="mt-6 rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-xl sm:p-8">
-        <header className="border-b border-slate-700 pb-5">
-          <p className="text-sm text-slate-400">
-            {movie.mediaType === "TV_SERIES" ? "Serie TV" : "Film"}
-            {details?.year ? ` · ${details.year}` : ""}
-          </p>
-          <h1 className="mt-2 text-3xl font-bold text-white">{movie.title}</h1>
-          {movie.imdbId ? (
-            <a
-              href={`https://www.imdb.com/title/${encodeURIComponent(movie.imdbId)}/`}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-3 inline-flex text-sm text-sky-300 hover:underline"
-            >
-              Apri su IMDb ↗
-            </a>
-          ) : (
-            <p className="mt-3 text-sm text-amber-300">
-              IMDb ID non disponibile per questo titolo.
+        <header className="flex flex-col gap-6 border-b border-slate-700 pb-6 sm:flex-row">
+          <div className="relative aspect-[2/3] w-40 shrink-0 overflow-hidden rounded-lg bg-slate-800 shadow-lg">
+            {details?.poster ? (
+              <Image
+                src={details.poster}
+                alt={`Poster di ${movie.title}`}
+                fill
+                sizes="160px"
+                className="object-cover"
+                priority
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center px-4 text-center text-sm text-slate-400">
+                Poster non disponibile
+              </div>
+            )}
+          </div>
+
+          <div className="flex min-w-0 flex-col justify-center">
+            <p className="text-sm text-slate-400">
+              {details?.type ?? (movie.mediaType === "TV_SERIES" ? "Serie TV" : "Film")}
+              {details?.year ? ` · ${details.year}` : ""}
             </p>
-          )}
+            <h1 className="mt-2 text-3xl font-bold text-white">{movie.title}</h1>
+            {movie.imdbId ? (
+              <a
+                href={`https://www.imdb.com/title/${encodeURIComponent(movie.imdbId)}/`}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-3 inline-flex text-sm text-sky-300 hover:underline"
+              >
+                Apri su IMDb ↗
+              </a>
+            ) : (
+              <p className="mt-3 text-sm text-amber-300">
+                IMDb ID non disponibile per questo titolo.
+              </p>
+            )}
+          </div>
         </header>
 
         <div className="mt-6 grid gap-6 sm:grid-cols-2">
           <DetailField label="Anno">
             {details?.year ?? <span className="text-slate-400">Non disponibile</span>}
+          </DetailField>
+          <DetailField label="Tipo di titolo">
+            {details?.type ?? <span className="text-slate-400">Non disponibile</span>}
+          </DetailField>
+          <DetailField label="Classificazione età">
+            {details?.rated ?? <span className="text-slate-400">Non disponibile</span>}
+          </DetailField>
+          <DetailField label="Data di uscita">
+            {details?.released ?? <span className="text-slate-400">Non disponibile</span>}
           </DetailField>
           <DetailField label="Durata">
             {details?.runtime ?? <span className="text-slate-400">Non disponibile</span>}
