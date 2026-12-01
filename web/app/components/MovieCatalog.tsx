@@ -21,6 +21,7 @@ type CatalogViewState = {
   format: string;
   sort: string;
   selectedCollectionId: string | null;
+  filtersOpen: boolean;
 };
 
 type SavedCatalogState = CatalogViewState & { scrollY: number };
@@ -57,6 +58,7 @@ function readCatalogState(): SavedCatalogState | null {
       typeof value.search !== "string" ||
       typeof value.format !== "string" ||
       typeof value.sort !== "string" ||
+      (value.filtersOpen !== undefined && typeof value.filtersOpen !== "boolean") ||
       (value.selectedCollectionId !== undefined &&
         value.selectedCollectionId !== null &&
         typeof value.selectedCollectionId !== "string") ||
@@ -77,6 +79,7 @@ function readCatalogState(): SavedCatalogState | null {
       sort: value.sort,
       selectedCollectionId:
         typeof value.selectedCollectionId === "string" ? value.selectedCollectionId : null,
+      filtersOpen: value.filtersOpen === true,
       scrollY: value.scrollY,
     };
   } catch (error) {
@@ -283,6 +286,7 @@ export default function MovieCatalog({
   const [search, setSearch] = useState("");
   const [format, setFormat] = useState("ALL");
   const [sort, setSort] = useState("TITLE_ASC");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [hasRestoredState, setHasRestoredState] = useState(false);
 
   const catalogViewStateRef = useRef<CatalogViewState>({
@@ -294,6 +298,7 @@ export default function MovieCatalog({
     format,
     sort,
     selectedCollectionId,
+    filtersOpen,
   });
 
   useEffect(() => {
@@ -308,6 +313,7 @@ export default function MovieCatalog({
         setFormat(savedState.format);
         setSort(savedState.sort);
         setSelectedCollectionId(savedState.selectedCollectionId);
+        setFiltersOpen(savedState.filtersOpen);
 
         frame = window.requestAnimationFrame(() => {
           window.scrollTo(0, savedState.scrollY);
@@ -331,9 +337,11 @@ export default function MovieCatalog({
       format,
       sort,
       selectedCollectionId,
+      filtersOpen,
     };
   }, [
     displayMode,
+    filtersOpen,
     format,
     mediaType,
     search,
@@ -355,9 +363,11 @@ export default function MovieCatalog({
       format,
       sort,
       selectedCollectionId,
+      filtersOpen,
     }, window.scrollY);
   }, [
     displayMode,
+    filtersOpen,
     format,
     hasRestoredState,
     mediaType,
@@ -507,7 +517,7 @@ export default function MovieCatalog({
       type="button"
       onClick={() => openCollection(collection.id)}
       aria-label={`Apri il cofanetto ${collection.name}`}
-      className="mt-2 inline-flex w-full items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-left text-sm font-semibold text-amber-950 transition hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
+      className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded border border-slate-300 bg-slate-100 px-2 py-1 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
     >
       <svg
         aria-hidden="true"
@@ -517,13 +527,13 @@ export default function MovieCatalog({
         strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className="mt-0.5 h-4 w-4 shrink-0"
+        className="h-3.5 w-3.5 shrink-0"
       >
         <path d="m12 3 8 4-8 4-8-4 8-4Z" />
         <path d="m4 12 8 4 8-4" />
         <path d="m4 17 8 4 8-4" />
       </svg>
-      <span className="min-w-0 flex-1 break-words">{collection.name}</span>
+      <span className="min-w-0">Cofanetto</span>
     </button>
   );
 
@@ -674,111 +684,226 @@ export default function MovieCatalog({
 
   return (
     <>
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-        <input
-          type="text"
-          placeholder="🔍 Cerca film..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="border rounded p-2"
-        />
-
-        <select
-          value={mediaType}
-          onChange={(e) => setMediaType(e.target.value)}
-          className="border rounded p-2"
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          aria-expanded={filtersOpen}
+          aria-controls="catalog-filters"
+          onClick={() => setFiltersOpen((open) => !open)}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-100 shadow-sm transition hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
         >
-          <option value="ALL">Tutti</option>
-          <option value="MOVIE">🎬 Film</option>
-          <option value="TV_SERIES">📺 Serie TV</option>
-        </select>
-
-        <select
-          value={format}
-          onChange={(e) => setFormat(e.target.value)}
-          className="border rounded p-2"
-        >
-          <option value="ALL">Tutti i formati</option>
-          <option value="DVD">DVD</option>
-          <option value="BLURAY">Blu-ray</option>
-          <option value="UHD4K">4K UHD</option>
-        </select>
-
-        <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value)}
-          className="border rounded p-2 md:col-span-1"
-        >
-          <option value="TITLE_ASC">Titolo A-Z</option>
-          <option value="TITLE_DESC">Titolo Z-A</option>
-          <option value="YEAR_DESC">Anno più recente</option>
-          <option value="YEAR_ASC">Anno più vecchio</option>
-        </select>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <div className="flex gap-2">
-          <button
-            onClick={() => setDisplayMode("all")}
-            className={`px-4 py-2 rounded border ${
-              displayMode === "all" ? "bg-black text-white" : ""
-            }`}
-          >
-            🔍 Tutti
-          </button>
-          <button
-            onClick={() => setDisplayMode("collections")}
-            className={`px-4 py-2 rounded border ${
-              displayMode === "collections" ? "bg-black text-white" : ""
-            }`}
-          >
-            📚 Collezioni
-          </button>
-        </div>
-
-        <div className="flex gap-2">
-          <button
-            onClick={() => setView("grid")}
-            className={`px-4 py-2 rounded border ${
-              view === "grid" ? "bg-black text-white" : ""
-            }`}
-          >
-            🖼️ Copertine
-          </button>
-
-          <button
-            onClick={() => setView("list")}
-            className={`px-4 py-2 rounded border ${
-              view === "list" ? "bg-black text-white" : ""
-            }`}
-          >
-            📋 Lista
-          </button>
-        </div>
-
-        <AddCatalogItem
-          key={collectionAddRequest?.requestId ?? 0}
-          collections={collections}
-          requestedCollection={collectionAddRequest?.collection}
-        />
-      </div>
-
-      {displayMode === "all" && (
-        <div className="mb-4 flex items-center gap-2">
-          <input
-            id="show-collections-toggle"
-            type="checkbox"
-            checked={showCollectionCards}
-            onChange={(e) => setShowCollectionCards(e.target.checked)}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
             className="h-4 w-4"
-          />
-          <label htmlFor="show-collections-toggle" className="text-sm text-slate-700">
-            Mostra le collezioni come boxset nella vista completa
+          >
+            <path d="M4 7h9M17 7h3M4 17h3m5 0h8" />
+            <circle cx="15" cy="7" r="2" />
+            <circle cx="9" cy="17" r="2" />
+          </svg>
+          <span>Filtri e ordinamento</span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            className={`h-4 w-4 transition-transform ${filtersOpen ? "rotate-180" : ""}`}
+          >
+            <path
+              fillRule="evenodd"
+              d="M5.22 7.47a.75.75 0 0 1 1.06 0L10 11.19l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.53a.75.75 0 0 1 0-1.06Z"
+              clipRule="evenodd"
+            />
+          </svg>
+        </button>
+        <span className="text-sm text-slate-400">
+          Cerca, filtra e scegli come visualizzare il catalogo
+        </span>
+      </div>
+
+      {filtersOpen && (
+      <section
+        id="catalog-filters"
+        className="mb-6 rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-sm sm:p-5"
+      >
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <label className="block min-w-0 sm:col-span-2 xl:col-span-1" htmlFor="catalog-search">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
+              Cerca
+            </span>
+            <span className="relative block">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              >
+                <circle cx="10.8" cy="10.8" r="6.8" />
+                <path d="m16 16 4 4" />
+              </svg>
+              <input
+                id="catalog-search"
+                type="text"
+                placeholder="Cerca per titolo..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="h-11 w-full rounded-xl border border-slate-700 bg-slate-800 pl-10 pr-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-4 focus:ring-sky-500/20"
+              />
+            </span>
+          </label>
+
+          <label className="block min-w-0" htmlFor="catalog-media-type">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
+              Tipologia
+            </span>
+            <select
+              id="catalog-media-type"
+              value={mediaType}
+              onChange={(e) => setMediaType(e.target.value)}
+              className="h-11 w-full rounded-xl border border-slate-700 bg-slate-800 px-3 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-4 focus:ring-sky-500/20"
+            >
+              <option value="ALL">Tutti</option>
+              <option value="MOVIE">Film</option>
+              <option value="TV_SERIES">Serie TV</option>
+            </select>
+          </label>
+
+          <label className="block min-w-0" htmlFor="catalog-format">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
+              Formato
+            </span>
+            <select
+              id="catalog-format"
+              value={format}
+              onChange={(e) => setFormat(e.target.value)}
+              className="h-11 w-full rounded-xl border border-slate-700 bg-slate-800 px-3 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-4 focus:ring-sky-500/20"
+            >
+              <option value="ALL">Tutti i formati</option>
+              <option value="DVD">DVD</option>
+              <option value="BLURAY">Blu-ray</option>
+              <option value="UHD4K">4K UHD</option>
+            </select>
+          </label>
+
+          <label className="block min-w-0" htmlFor="catalog-sort">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
+              Ordina per
+            </span>
+            <select
+              id="catalog-sort"
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              className="h-11 w-full rounded-xl border border-slate-700 bg-slate-800 px-3 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-4 focus:ring-sky-500/20"
+            >
+              <option value="TITLE_ASC">Titolo A-Z</option>
+              <option value="TITLE_DESC">Titolo Z-A</option>
+              <option value="YEAR_DESC">Anno più recente</option>
+              <option value="YEAR_ASC">Anno più vecchio</option>
+            </select>
           </label>
         </div>
+
+        <div className="mt-4 flex flex-col gap-4 border-t border-slate-700 pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-300">
+              Catalogo
+            </span>
+            <div
+              role="group"
+              aria-label="Tipologia di catalogo"
+              className="inline-flex w-fit rounded-xl bg-slate-800 p-1"
+            >
+              <button
+                type="button"
+                aria-pressed={displayMode === "all"}
+                onClick={() => setDisplayMode("all")}
+                className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+                  displayMode === "all"
+                    ? "bg-slate-700 text-white shadow-sm"
+                    : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                }`}
+              >
+                Tutti
+              </button>
+              <button
+                type="button"
+                aria-pressed={displayMode === "collections"}
+                onClick={() => setDisplayMode("collections")}
+                className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+                  displayMode === "collections"
+                    ? "bg-slate-700 text-white shadow-sm"
+                    : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                }`}
+              >
+                Solo cofanetti
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end justify-between gap-4 sm:justify-end">
+            {displayMode === "all" && (
+              <label
+                htmlFor="show-collections-toggle"
+                className="inline-flex cursor-pointer items-center gap-2 pb-2 text-sm text-slate-300"
+              >
+                <input
+                  id="show-collections-toggle"
+                  type="checkbox"
+                  checked={showCollectionCards}
+                  onChange={(e) => setShowCollectionCards(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-600 accent-sky-500 focus:ring-sky-500"
+                />
+                <span>Mostra i cofanetti come schede</span>
+              </label>
+            )}
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-300">
+                Visualizzazione
+              </span>
+              <div
+                role="group"
+                aria-label="Visualizzazione catalogo"
+                className="inline-flex w-fit rounded-xl bg-slate-800 p-1"
+              >
+                <button
+                  type="button"
+                  aria-pressed={view === "grid"}
+                  onClick={() => setView("grid")}
+                  className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+                    view === "grid"
+                      ? "bg-slate-700 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                  }`}
+                >
+                  Copertine
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={view === "list"}
+                  onClick={() => setView("list")}
+                  className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+                    view === "list"
+                      ? "bg-slate-700 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                  }`}
+                >
+                  Lista
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
       )}
 
-      <p className="text-sm text-gray-500 mb-4">
+      <p className="mb-4 text-sm text-slate-400">
         {displayMode === "collections"
           ? `Collezioni visualizzate: ${totalDisplayCount} / ${totalDatasetCount}`
           : `Visualizzati: ${totalDisplayCount} / ${totalDatasetCount}`}
@@ -914,6 +1039,12 @@ export default function MovieCatalog({
         </>
       )}
 
+      <AddCatalogItem
+        key={collectionAddRequest?.requestId ?? 0}
+        collections={collections}
+        requestedCollection={collectionAddRequest?.collection}
+        triggerClassName="fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-slate-900 text-white shadow-xl ring-1 ring-white/20 transition hover:scale-105 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 sm:bottom-7 sm:right-7"
+      />
     </>
   );
 }

@@ -79,9 +79,11 @@ function CoverFields({
 export default function AddCatalogItem({
   collections,
   requestedCollection = null,
+  triggerClassName,
 }: {
   collections: CollectionChoice[];
   requestedCollection?: CollectionChoice | null;
+  triggerClassName: string;
 }) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(Boolean(requestedCollection));
@@ -220,13 +222,26 @@ export default function AddCatalogItem({
     <>
       <button
         type="button"
+        aria-label="Aggiungi film o cofanetto"
+        title="Aggiungi film o cofanetto"
         onClick={() => {
           resetFlow();
           setIsOpen(true);
         }}
-        className="rounded border border-slate-700 bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-800"
+        className={triggerClassName}
       >
-        + Aggiungi film / boxset
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          className="h-6 w-6"
+        >
+          <path d="M12 5v14" />
+          <path d="M5 12h14" />
+        </svg>
       </button>
 
       {isOpen && (

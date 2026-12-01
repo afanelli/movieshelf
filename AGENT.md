@@ -116,6 +116,7 @@ This is the structure reconstructed from previous development discussions. Alway
 - Main client-side catalogue component.
 - Responsible for rendering the catalogue and managing user interactions.
 - Previously implemented functionality includes search, format filters, sorting and grid/list display.
+- Presents search, filters, catalogue mode and layout in a grouped toolbar, with a fixed add-item action at the lower right.
 - This is the main component to extend for the new collection display modes.
 
 **`importer/src/import-covers.ts`**
@@ -464,11 +465,12 @@ The modal does not currently expose all edition fields such as format, barcode, 
 In the modal, a movie's own edition cover is used first; if it is missing, its cached OMDb poster is the fallback.
 
 The catalogue view, filters, sorting, active collection modal and scroll position are saved in `sessionStorage` and restored when returning from a movie detail page. Movie detail links use Next.js's default scroll-to-top behavior; the catalogue restores its prior state when revisited.
+The filter, sort and display controls are grouped in a dark, collapsible panel, closed on a fresh visit and restored after catalogue navigation.
 
 ### Important edge cases
 
 - Collection mode shows only `filteredCollections`; standalone/unassociated editions are not appended.
-- The “Tutti” mode does not currently expand collected editions into individual cards.
+- In “Tutti”, enabling collection cards represents collected editions through collection cards; disabling them shows all editions individually.
 - A movie with a collected edition and a standalone edition must keep both representations.
 - A movie associated with more than one collection must preserve every relationship.
 - Collection counting is based on distinct movie IDs, not edition count.
@@ -494,7 +496,7 @@ Known collections are fetched separately. Prefer expanding the existing payload 
 ## 7. New feature: add a movie through the graphical interface
 
 This feature is implemented through `web/app/components/AddCatalogItem.tsx`.
-The main catalogue provides `+ Aggiungi film / boxset`.
+The main catalogue provides a fixed circular “+” button at the lower right to open the add-item flow.
 
 The form supports standalone additions, collection creation, existing collection selection, and multiple titles in sequence.
 
