@@ -572,7 +572,7 @@ export default function MovieCatalog({
           key={collection.id}
           type="button"
           onClick={() => setSelectedCollectionId(collection.id)}
-          className="group w-24 shrink-0 text-left text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+          className="group w-full min-w-0 text-left text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
         >
           {collectionCover ? (
             <Image
@@ -588,7 +588,11 @@ export default function MovieCatalog({
               No cover
             </div>
           )}
-          <span title={collection.name} className="mt-1 line-clamp-2 block min-h-8 text-center text-xs leading-4">
+          <span
+            title={collection.name}
+            className="mt-1 h-8 overflow-hidden text-center text-xs leading-4"
+            style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 }}
+          >
             {collection.name}
           </span>
         </button>
@@ -701,7 +705,7 @@ export default function MovieCatalog({
     const cover = edition?.coverUrl ?? (edition?.collection ? movie.omdbPoster : null);
 
     return (
-      <div key={edition?.id ?? movie.id} className="group relative w-24 shrink-0">
+      <div key={edition?.id ?? movie.id} className="group relative w-full min-w-0">
         <Link
           href={`/movies/${movie.id}`}
           aria-label={`Apri i dettagli di ${movie.title}`}
@@ -721,7 +725,11 @@ export default function MovieCatalog({
               No cover
             </div>
           )}
-          <span title={movie.title} className="mt-1 line-clamp-2 block min-h-8 text-center text-xs leading-4 text-slate-100">
+          <span
+            title={movie.title}
+            className="mt-1 h-8 overflow-hidden text-center text-xs leading-4 text-slate-100"
+            style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 }}
+          >
             {movie.title}
           </span>
         </Link>
@@ -1026,7 +1034,7 @@ export default function MovieCatalog({
                 {filteredCollections.map((collection) => renderCollectionCard(collection, true))}
               </div>
             ) : (
-              <div className="flex flex-wrap gap-x-3 gap-y-4">
+              <div className="grid grid-cols-4 gap-x-2 gap-y-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 xl:grid-cols-12">
                 {filteredCollections.map((collection) => renderCollectionCard(collection, false, true))}
               </div>
             )
@@ -1145,7 +1153,7 @@ export default function MovieCatalog({
               )}
             </div>
           ) : (
-            <div className="flex flex-wrap gap-x-3 gap-y-4">
+            <div className="grid grid-cols-4 gap-x-2 gap-y-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 xl:grid-cols-12">
               {catalogEntries.map((item) =>
                 item.type === "collection"
                   ? renderCollectionCard(item.collection, false, true)

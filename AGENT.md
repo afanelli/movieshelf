@@ -466,7 +466,7 @@ In the modal, a movie's own edition cover is used first; if it is missing, its c
 
 The catalogue view, filters, sorting, active collection modal and scroll position are saved in `sessionStorage` and restored when returning from a movie detail page. Movie detail links use Next.js's default scroll-to-top behavior; the catalogue restores its prior state when revisited.
 The filter, sort and display controls are grouped in a dark, collapsible panel, closed on a fresh visit and restored after catalogue navigation.
-The layout selector offers Copertine, Lista and Scaffale. Scaffale uses compact 96px-wide tiles showing only the poster and title; the poster/title opens movie details, edit remains available as a small overlay action, and a box-set icon opens its collection modal. Collection tiles in this view show only their cover and name.
+The layout selector offers Copertine, Lista and Scaffale. Scaffale uses a responsive compact grid showing only the poster and title; the poster/title opens movie details, edit remains available as a small overlay action, and a box-set icon opens its collection modal. Collection tiles in this view show only their cover and name.
 
 ### Important edge cases
 
