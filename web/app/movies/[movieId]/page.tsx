@@ -66,13 +66,27 @@ export default async function MovieDetailPage({ params }: MovieDetailPageProps) 
 
   return (
     <main className="mx-auto min-h-screen max-w-4xl px-5 py-8 text-slate-100">
-      <Link href="/" className="inline-flex items-center gap-2 text-sm text-sky-300 hover:underline">
-        <span aria-hidden="true">←</span>
-        Indietro
-      </Link>
+      <article className="relative rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-xl sm:p-8">
+        <Link
+          href="/"
+          aria-label="Torna al catalogo"
+          title="Torna al catalogo"
+          className="absolute right-6 top-6 z-10 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-600 bg-slate-800 text-slate-200 transition hover:bg-slate-700 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            className="h-5 w-5"
+          >
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </Link>
 
-      <article className="mt-6 rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-xl sm:p-8">
-        <header className="flex flex-col gap-6 border-b border-slate-700 pb-6 sm:flex-row">
+        <header className="flex flex-col gap-6 border-b border-slate-700 pb-6 sm:flex-row sm:pr-12">
           <div className="relative aspect-[2/3] w-40 shrink-0 overflow-hidden rounded-lg bg-slate-800 shadow-lg">
             {details?.poster ? (
               <Image

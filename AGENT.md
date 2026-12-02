@@ -427,6 +427,8 @@ The detail route is implemented at `web/app/movies/[movieId]/page.tsx`. Catalogu
 
 `web/lib/omdb.ts` retrieves details on demand using `OMDB_API_KEY`. For local development, set it in `web/.env`; in production, set it in the root `.env` in the Raspberry Pi deployment directory. Docker Compose passes it to the web container. The deployment script does not copy environment files or secrets. Successful responses are stored in the `OmdbTitle` Prisma model, keyed by IMDb ID; repeated Movie records sharing that IMDb ID reuse the same row. The database is the canonical cache: the external fetch uses `cache: "no-store"`, successful responses are read from the database on later visits, and failed/unavailable responses are not cached. There is no automatic expiration or refresh; a cached title remains as first fetched unless a deliberate refresh mechanism is added.
 
+The catalogue page reads cached OMDb posters from `OmdbTitle` for all movie IMDb IDs without making OMDb requests. When an edit modal opens without a cached poster, a server action resolves the movie's OMDb details through `getOmdbDetails`: it calls OMDb only if the IMDb ID has no cached row, then stores the response in `OmdbTitle`. The edit modal uses the poster in its header and keeps each edition's own cover preview in that edition's section.
+
 The `OmdbTitle` model stores normalized OMDb fields and all ratings in a JSON column. It is intentionally independent of `Movie`, because an IMDb ID can be present before its OMDb details have been fetched and can be shared by multiple Movie records.
 
 Set `OMDB_API_KEY` in `web/.env` for local development and in the Raspberry Pi deployment directory's root `.env` for production; never print or commit the key. The cache migration is `20261201135942_add_omdb_title_cache`; it has been applied to the local database. Apply it to other environments with `npx prisma migrate deploy`, then regenerate Prisma Client when needed.
@@ -462,7 +464,7 @@ Selecting a card opens a modal showing:
 - A button to add another film to that collection.
 
 The modal does not currently expose all edition fields such as format, barcode, edition type and quantity.
-In the modal, a movie's own edition cover is used first; if it is missing, its cached OMDb poster is the fallback.
+In the collection modal, a movie's own edition cover is used first; if it is missing, its cached OMDb poster is the fallback.
 
 The catalogue view, filters, sorting, active collection modal and scroll position are saved in `sessionStorage` and restored when returning from a movie detail page. Movie detail links use Next.js's default scroll-to-top behavior; the catalogue restores its prior state when revisited.
 The filter, sort and display controls are grouped in a dark, collapsible panel, closed on a fresh visit and restored after catalogue navigation.

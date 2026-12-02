@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { getOmdbDetails } from "@/lib/omdb";
 import {
   CoverImageError,
   removeSavedCover,
@@ -347,4 +348,29 @@ export async function updateMovie(formData: FormData) {
   } finally {
     await Promise.all(savedCovers.map((cover) => removeSavedCover(cover.filePath)));
   }
+}
+
+export async function loadMovieOmdbPoster(movieId: string) {
+  const validMovieId = movieId.trim();
+  if (!validMovieId) {
+    return { kind: "error" as const, message: "Film non valido." };
+  }
+
+  const movie = await prisma.movie.findUnique({
+    where: { id: validMovieId },
+    select: { imdbId: true },
+  });
+  if (!movie) {
+    return { kind: "error" as const, message: "Il film non esiste più." };
+  }
+  if (!movie.imdbId) {
+    return { kind: "error" as const, message: "IMDb ID non disponibile per questo film." };
+  }
+
+  const result = await getOmdbDetails(movie.imdbId);
+  if (result.kind === "unavailable") {
+    return { kind: "error" as const, message: result.message };
+  }
+
+  return { kind: "success" as const, poster: result.details.poster };
 }

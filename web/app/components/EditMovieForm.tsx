@@ -1,8 +1,9 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { updateMovie } from "../actions";
+import { loadMovieOmdbPoster, updateMovie } from "../actions";
 
 export type EditableMovie = {
   id: string;
@@ -10,6 +11,7 @@ export type EditableMovie = {
   year: number | null;
   director: string | null;
   mediaType: "MOVIE" | "TV_SERIES";
+  omdbPoster?: string | null;
   editions: {
     id: string;
     format: string;
@@ -30,7 +32,7 @@ export type EditableMovie = {
 };
 
 const fieldClassName =
-  "mt-1 w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white placeholder:text-slate-400";
+  "mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-400 outline-none transition focus:border-sky-500 focus:ring-4 focus:ring-sky-500/20";
 
 export default function EditMovieForm({
   movie,
@@ -47,6 +49,43 @@ export default function EditMovieForm({
   const [message, setMessage] = useState("");
   const [isSuccess, setIsSuccess] = useState(false);
   const [isPending, setIsPending] = useState(false);
+  const omdbPoster = movie.omdbPoster ?? null;
+  const [loadedOmdbPoster, setLoadedOmdbPoster] = useState(omdbPoster);
+  const [posterLoadState, setPosterLoadState] = useState<"idle" | "loading" | "loaded" | "error">(
+    omdbPoster ? "loaded" : "idle"
+  );
+  const [posterMessage, setPosterMessage] = useState("");
+  const posterRequestStarted = useRef(false);
+  const displayOmdbPoster = loadedOmdbPoster ?? omdbPoster;
+
+  function requestOmdbPoster() {
+    if (displayOmdbPoster || posterRequestStarted.current) return;
+
+    posterRequestStarted.current = true;
+    setPosterLoadState("loading");
+    setPosterMessage("");
+    loadMovieOmdbPoster(movie.id)
+      .then((result) => {
+        if (result.kind === "error") {
+          posterRequestStarted.current = false;
+          setPosterMessage(result.message);
+          setPosterLoadState("error");
+          return;
+        }
+
+        setLoadedOmdbPoster(result.poster);
+        setPosterMessage(
+          result.poster ? "" : "OMDb non ha fornito un poster per questo titolo."
+        );
+        setPosterLoadState("loaded");
+      })
+      .catch((error: unknown) => {
+        console.error(`Could not load the OMDb poster for movie ${movie.id}.`, error);
+        posterRequestStarted.current = false;
+        setPosterMessage("Impossibile recuperare il poster OMDb.");
+        setPosterLoadState("error");
+      });
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -81,6 +120,7 @@ export default function EditMovieForm({
           setMediaType(movie.mediaType);
           setMessage("");
           setIsSuccess(false);
+          requestOmdbPoster();
           setIsOpen(true);
         }}
         className={triggerClassName ?? "absolute right-2 top-2 z-10 rounded-full border border-slate-600/70 bg-slate-950/75 p-2 text-slate-300 opacity-80 transition hover:bg-slate-800 hover:text-white hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"}
@@ -101,30 +141,69 @@ export default function EditMovieForm({
       </button>
 
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/80 p-3 sm:p-5">
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby={`edit-movie-title-${instanceId}`}
-            className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl sm:p-7"
+            className="my-auto max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl sm:p-8"
           >
-            <div className="mb-6 flex items-center justify-between gap-4">
-              <h2 id={`edit-movie-title-${instanceId}`} className="text-xl font-bold text-white">
-                Modifica film
-              </h2>
+            <header className="mb-6 flex items-start gap-4 border-b border-slate-700 pb-6">
+              <div className="relative aspect-[2/3] w-20 shrink-0 overflow-hidden rounded-lg bg-slate-800 shadow-lg sm:w-24">
+                {displayOmdbPoster ? (
+                  <Image
+                    src={displayOmdbPoster}
+                    alt={`Poster OMDb di ${movie.title}`}
+                    fill
+                    sizes="96px"
+                    unoptimized
+                    className="object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center px-2 text-center text-xs text-slate-400">
+                    {posterLoadState === "loading"
+                      ? "Caricamento poster OMDb..."
+                      : posterMessage || "Poster OMDb non disponibile"}
+                  </div>
+                )}
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col justify-center">
+                <p className="text-sm text-slate-400">
+                  Modifica · {mediaType === "TV_SERIES" ? "Serie TV" : "Film"}
+                  {movie.year ? ` · ${movie.year}` : ""}
+                </p>
+                <h2 id={`edit-movie-title-${instanceId}`} className="mt-1 break-words text-2xl font-bold text-white sm:text-3xl">
+                  {movie.title}
+                </h2>
+                <p className="mt-2 text-sm text-slate-400">
+                  Dati del titolo e delle edizioni fisiche
+                </p>
+              </div>
               <button
                 type="button"
+                aria-label="Chiudi modifica film"
+                title="Chiudi"
                 onClick={() => setIsOpen(false)}
-                className="rounded border border-slate-600 px-3 py-1 text-sm hover:bg-slate-800"
+                className="shrink-0 rounded-lg border border-slate-600 bg-slate-800 p-2 text-slate-200 transition hover:bg-slate-700 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
               >
-                Chiudi
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  className="h-5 w-5"
+                >
+                  <path d="m6 6 12 12M18 6 6 18" />
+                </svg>
               </button>
-            </div>
+            </header>
 
             <form onSubmit={handleSubmit} className="space-y-6">
               <input type="hidden" name="movieId" value={movie.id} />
-              <fieldset className="grid gap-4 sm:grid-cols-2">
-                <legend className="mb-3 text-base font-semibold text-white">Dati del film</legend>
+              <fieldset className="grid gap-4 rounded-xl border border-slate-700 bg-slate-800/40 p-4 sm:grid-cols-2 sm:p-5">
+                <legend className="px-2 text-sm font-semibold uppercase tracking-wide text-slate-400">Dati del film</legend>
                 <label className="text-sm text-slate-200 sm:col-span-2">
                   Titolo *
                   <input
@@ -172,8 +251,8 @@ export default function EditMovieForm({
               </fieldset>
 
               {movie.editions.map((edition, index) => (
-                <fieldset key={edition.id} className="grid gap-4 rounded border border-slate-700 p-4 sm:grid-cols-2">
-                  <legend className="px-2 text-base font-semibold text-white">
+                <fieldset key={edition.id} className="grid gap-4 rounded-xl border border-slate-700 bg-slate-800/40 p-4 sm:grid-cols-2 sm:p-5">
+                  <legend className="px-2 text-sm font-semibold uppercase tracking-wide text-slate-400">
                     Edizione {index + 1}{edition.collection ? ` · ${edition.collection.name}` : ""}
                   </legend>
                   <input type="hidden" name="editionId" value={edition.id} />
@@ -254,39 +333,57 @@ export default function EditMovieForm({
                       name={`edition.${edition.id}.isBoxSet`}
                       type="checkbox"
                       defaultChecked={edition.isBoxSet}
-                      className="h-4 w-4"
+                      className="h-4 w-4 accent-sky-500 focus:ring-2 focus:ring-sky-500/40"
                     />
                     Questa edizione è un cofanetto
                   </label>
-                  <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
-                    <label className="text-sm text-slate-200">
-                      Copertina attuale (URL o /covers/...)
-                      <input
-                        name={`edition.${edition.id}.coverUrl`}
-                        type="text"
-                        defaultValue={edition.coverUrl ?? ""}
-                        className={fieldClassName}
-                        onChange={(event) => {
-                          if (!event.currentTarget.value) return;
-                          const file = event.currentTarget.form?.elements.namedItem(`edition.${edition.id}.coverFile`);
-                          if (file instanceof HTMLInputElement) file.value = "";
-                        }}
-                      />
-                    </label>
-                    <label className="text-sm text-slate-200">
-                      Sostituisci copertina
-                      <input
-                        name={`edition.${edition.id}.coverFile`}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        className={`${fieldClassName} file:mr-3 file:rounded file:border-0 file:bg-slate-600 file:px-3 file:py-1 file:text-sm file:text-white`}
-                        onChange={(event) => {
-                          if (!event.currentTarget.files?.length) return;
-                          const url = event.currentTarget.form?.elements.namedItem(`edition.${edition.id}.coverUrl`);
-                          if (url instanceof HTMLInputElement) url.value = "";
-                        }}
-                      />
-                    </label>
+                  <div className="grid gap-4 sm:col-span-2 sm:grid-cols-[7rem_minmax(0,1fr)]">
+                    <div className="relative aspect-[2/3] w-28 overflow-hidden rounded-lg bg-slate-800">
+                      {edition.coverUrl ? (
+                        <Image
+                          src={edition.coverUrl}
+                          alt={`Copertina dell'edizione ${index + 1} di ${movie.title}`}
+                          fill
+                          sizes="112px"
+                          unoptimized
+                          className="object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full items-center justify-center px-2 text-center text-xs text-slate-400">
+                          Nessuna copertina
+                        </div>
+                      )}
+                    </div>
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <label className="text-sm text-slate-200">
+                        Copertina attuale (URL o /covers/...)
+                        <input
+                          name={`edition.${edition.id}.coverUrl`}
+                          type="text"
+                          defaultValue={edition.coverUrl ?? ""}
+                          className={fieldClassName}
+                          onChange={(event) => {
+                            if (!event.currentTarget.value) return;
+                            const file = event.currentTarget.form?.elements.namedItem(`edition.${edition.id}.coverFile`);
+                            if (file instanceof HTMLInputElement) file.value = "";
+                          }}
+                        />
+                      </label>
+                      <label className="text-sm text-slate-200">
+                        Sostituisci copertina
+                        <input
+                          name={`edition.${edition.id}.coverFile`}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className={`${fieldClassName} file:mr-3 file:rounded file:border-0 file:bg-slate-600 file:px-3 file:py-1 file:text-sm file:text-white`}
+                          onChange={(event) => {
+                            if (!event.currentTarget.files?.length) return;
+                            const url = event.currentTarget.form?.elements.namedItem(`edition.${edition.id}.coverUrl`);
+                            if (url instanceof HTMLInputElement) url.value = "";
+                          }}
+                        />
+                      </label>
+                    </div>
                   </div>
                 </fieldset>
               ))}
@@ -306,18 +403,18 @@ export default function EditMovieForm({
                 </p>
               )}
 
-              <div className="flex justify-end gap-3">
+              <div className="flex justify-end gap-3 border-t border-slate-700 pt-5">
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
-                  className="rounded border border-slate-600 px-4 py-2 text-sm hover:bg-slate-800"
+                  className="rounded-lg border border-slate-600 bg-slate-800 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-slate-700 hover:text-white"
                 >
                   Annulla
                 </button>
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="rounded bg-white px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-slate-200 disabled:cursor-wait disabled:opacity-60"
+                  className="rounded-lg bg-sky-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-400 disabled:cursor-wait disabled:opacity-60"
                 >
                   {isPending ? "Salvataggio..." : "Salva modifiche"}
                 </button>
