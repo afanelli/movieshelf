@@ -64,17 +64,7 @@ movieshelf/
 │   ├── output/
 │   ├── backup/
 │   ├── queries/
-│   ├── scripts/
-│   │   └── scrape-covers.ts
 │   └── src/
-│       ├── index.ts
-│       ├── importer.ts
-│       ├── csv-parser.ts
-│       ├── mapper.ts
-│       ├── check-import.ts
-│       ├── import-covers.ts
-│       ├── download-covers.ts
-│       ├── match-imdb.ts
 │       ├── import-imdb-matches.ts
 │       ├── export-missing-imdb.ts
 │       ├── export-query.ts
@@ -170,25 +160,8 @@ Tool-specific skills and local configuration files are intentionally omitted. Re
 **`web/lib/cover-images.ts`**
 - Validates, stores and removes uploaded or remote cover images.
 
-**`importer/src/import-covers.ts`**
-- Imports cover URLs from `importer/input/covers.json`.
-- Attempts to match cover entries with movies in the database.
-- Updates the `coverUrl` field of physical editions.
-- Writes unmatched entries to `covers-not-imported.json`.
-- This was designed as a one-off import utility, not necessarily as a permanent application feature.
-
-**`importer/src/index.ts`, `importer.ts`, `mapper.ts`, `csv-parser.ts` and `check-import.ts`**
-- Implement and validate the MyMovies CSV import workflow.
-
-**`importer/src/match-imdb.ts`, `import-imdb-matches.ts` and `export-missing-imdb.ts`**
-- Find candidate IMDb IDs, apply reviewed matches and export movies still missing an ID.
-
-**`importer/src/download-covers.ts`**
-- Downloads cover images from their original URLs.
-- Used to move cover assets from remote hosting to local storage.
-
-**`importer/scripts/scrape-covers.ts`**
-- Extracts cover URLs and titles from the saved MyMovies HTML input into a JSON file.
+**`importer/src/import-imdb-matches.ts` and `export-missing-imdb.ts`**
+- Export movies without an IMDb ID and import manually reviewed IMDb IDs.
 
 **`web/public/covers/`**
 - Contains downloaded cover images.
@@ -411,46 +384,23 @@ The CSV should preserve barcode values as text, including possible leading zeros
 
 ### 5.5 CSV import/export – planned functionality
 
-There are importer utilities for `importer/input/mymovies.csv`, but they are not yet a complete generic GUI import/export system.
+The legacy one-off MyMovies database importer, automatic IMDb candidate matcher and cover scrape/import/download utilities have been removed. The old MyMovies CSV and its parser are no longer part of the repository. IMDb IDs can still be reviewed and imported manually using the remaining export/import utilities described below.
 
-The `import:mymovies` workflow is implemented around the expected CSV structure.
-It maps the CSV into `Movie` and `PhysicalEdition` records, deduplicates movies by IMDb ID and then title/year, and skips editions when a barcode already exists.
-
-Core CSV/import fields currently represented by the importer include:
-
-```csv
-title,mediaType,year,director,format,barcode,collectionName,isBoxSet,seasonNumber
-```
-
-Inspect `importer/src/csv-parser.ts`, `mapper.ts`, `importer.ts` and `index.ts` before changing or extending this workflow.
-
-There is no confirmed dry-run mode or complete GUI CSV import/export feature yet.
+There is no complete generic GUI CSV import/export feature yet.
 
 ### 5.6 IMDb ID recovery
 
-The project includes utilities to find and maintain IMDb IDs:
-- `importer/src/match-imdb.ts` searches for candidates and creates a report.
-- `importer/src/import-imdb-matches.ts` imports manually reviewed report rows.
+IMDb ID maintenance is manual:
 - `importer/src/export-missing-imdb.ts` exports records that still have no IMDb ID.
+- `importer/src/import-imdb-matches.ts` imports manually reviewed report rows.
 
 Available commands:
 
 ```bash
-npm run match:imdb
-npm run match:imdb:apply
 npm run export:missing-imdb
 npm run import:imdb-matches
 ```
 
-The default command is a dry run:
-- Reads movies with a null `imdbId`.
-- Searches the public IMDb suggestion endpoint.
-- Matches only by normalized exact title and, when available, exact year.
-- Writes the report to `importer/output/imdb-matches.csv`.
-- Does not modify the database.
-
-`match:imdb:apply` applies only exact-title/year results marked `matched`.
-`ambiguous` and `not_found` results are not applied automatically.
 IMDb IDs are not unique in the Movie model: alternate Movie records may share the same ID.
 
 The database schema no longer has a unique constraint on `Movie.imdbId`.
@@ -671,15 +621,6 @@ npm run lint
 ```
 
 There is no automated test suite configured yet; the root `npm test` script is still a placeholder.
-
-### Import MyMovies CSV
-
-```bash
-cd /Users/alessiomariofanelli/work/movieshelf
-npm run import:mymovies
-```
-
-Inspect `importer/input/mymovies.csv` and the importer mapper before running against real data.
 
 ### Prisma Studio
 
