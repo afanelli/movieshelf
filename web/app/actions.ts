@@ -374,3 +374,31 @@ export async function loadMovieOmdbPoster(movieId: string) {
 
   return { kind: "success" as const, poster: result.details.poster };
 }
+
+export async function setMovieWatched(movieId: string, watched: boolean) {
+  const validMovieId = movieId.trim();
+  if (!validMovieId) {
+    return { kind: "error" as const, message: "Film non valido." };
+  }
+  if (typeof watched !== "boolean") {
+    return { kind: "error" as const, message: "Stato di visione non valido." };
+  }
+
+  try {
+    await prisma.movie.update({
+      where: { id: validMovieId },
+      data: { watched },
+      select: { id: true },
+    });
+
+    revalidatePath("/");
+    revalidatePath(`/movies/${validMovieId}`);
+    return { kind: "success" as const };
+  } catch (error) {
+    console.error(`Could not update watched status for movie ${validMovieId}.`, error);
+    return {
+      kind: "error" as const,
+      message: "Impossibile aggiornare lo stato di visione. Riprova.",
+    };
+  }
+}

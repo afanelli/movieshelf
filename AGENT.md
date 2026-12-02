@@ -1,6 +1,6 @@
 # MovieShelf – Project Context & Development Handoff
 
-> Ultimo aggiornamento: 2026-12-01
+> Ultimo aggiornamento: 2026-12-02
 >
 > Questo file descrive lo stato verificato direttamente nel repository.
 > Prima di modificare il progetto, rileggi sempre il codice reale:
@@ -40,60 +40,91 @@ The project is developed locally on macOS.
 
 ## 3. Project directory structure
 
-Project root:
-
-`/Users/alessiomariofanelli/work/movieshelf`
-
-Main structure:
+Verified source structure (generated files, dependencies and local data files are omitted):
 
 ```text
 movieshelf/
-│
+├── AGENT.md
+├── README.md
+├── .gitignore
+├── .dockerignore
+├── Dockerfile
 ├── docker-compose.yml
+├── .env.deploy.example
 ├── package.json
-├── .env
-│
+├── package-lock.json
+├── prisma.config.ts
 ├── prisma/
 │   ├── schema.prisma
 │   └── migrations/
-│
+├── scripts/
+│   └── deploy.ts
 ├── importer/
 │   ├── input/
-│   │   ├── covers.json
-│   │   └── covers-not-imported.json
-│   │
 │   ├── output/
-│   │
+│   ├── backup/
+│   ├── queries/
+│   ├── scripts/
+│   │   └── scrape-covers.ts
 │   └── src/
+│       ├── index.ts
+│       ├── importer.ts
+│       ├── csv-parser.ts
+│       ├── mapper.ts
+│       ├── check-import.ts
 │       ├── import-covers.ts
 │       ├── download-covers.ts
+│       ├── match-imdb.ts
+│       ├── import-imdb-matches.ts
+│       ├── export-missing-imdb.ts
+│       ├── export-query.ts
 │       └── export-queries.ts
-│
 └── web/
     ├── package.json
     ├── app/
+    │   ├── actions.ts
+    │   ├── layout.tsx
     │   ├── page.tsx
-    │   └── components/
-    │       └── MovieCatalog.tsx
-    │
+    │   ├── globals.css
+    │   ├── favicon.ico
+    │   ├── components/
+    │   │   ├── AddCatalogItem.tsx
+    │   │   ├── EditMovieForm.tsx
+    │   │   └── MovieCatalog.tsx
+    │   └── movies/[movieId]/page.tsx
     ├── lib/
-    │   └── prisma.ts
-    │
+    │   ├── prisma.ts
+    │   ├── cover-images.ts
+    │   └── omdb.ts
     └── public/
         └── covers/
 ```
 
-This is the structure reconstructed from previous development discussions. Always inspect the actual repository before editing: additional files, routes, components or scripts may have been added since this description.
+Tool-specific skills and local configuration files are intentionally omitted. Recheck the repository before editing because files may change after this snapshot.
 
 ### Main file responsibilities
 
-**Root `docker-compose.yml`**
-- Defines the Docker services, including PostgreSQL.
-- Used to start the database environment.
+**`README.md`**
+- Provides the brief project description.
+
+**Root `.gitignore` and `.dockerignore`**
+- Exclude local secrets, generated files, backups and non-application files from Git and Docker build contexts.
+
+**Root `package.json`**
+- Defines the importer, export, Prisma and deployment scripts.
+
+**Root `.env.deploy.example`**
+- Template for the local `.env.deploy` values required by the Raspberry Pi deployment script. Do not copy secrets into the example file.
+
+**Root `docker-compose.yml` and `Dockerfile`**
+- Define PostgreSQL and the Next.js web service, plus the production container build used for Raspberry Pi deployment.
 
 **Root `.env`**
-- Contains environment variables, including `DATABASE_URL`.
+- Contains local environment variables, including `DATABASE_URL`.
 - Must not be committed or exposed.
+
+**`prisma.config.ts`**
+- Supplies the Prisma schema path, migrations path and datasource URL.
 
 **`prisma/schema.prisma`**
 - Defines the database models, fields, enums and relationships.
@@ -103,21 +134,41 @@ This is the structure reconstructed from previous development discussions. Alway
 **`prisma/migrations/`**
 - Stores the database migration history.
 
+**`scripts/deploy.ts`**
+- Builds and transfers the ARM64 web image to the Raspberry Pi and restarts the web service.
+
 **`web/lib/prisma.ts`**
 - Central Prisma Client initialization.
 - Application code should reuse this client rather than creating a new Prisma Client instance in every component or request.
 
+**`web/app/actions.ts`**
+- Contains Next.js Server Actions for creating collections, adding and updating movies/editions, and loading OMDb poster data.
+
 **`web/app/page.tsx`**
-- Main catalogue page.
-- Fetches movies and their physical editions from PostgreSQL through Prisma.
-- Selects the fields required by the frontend and passes the data to `MovieCatalog`.
+- Server-rendered catalogue entry point. Fetches movies, editions, collections and cached OMDb posters, then passes the data to `MovieCatalog`.
+
+**`web/app/layout.tsx` and `web/app/globals.css`**
+- Define the root document metadata and shared global styles.
 
 **`web/app/components/MovieCatalog.tsx`**
 - Main client-side catalogue component.
-- Responsible for rendering the catalogue and managing user interactions.
-- Previously implemented functionality includes search, format filters, sorting and grid/list display.
-- Presents search, filters, catalogue mode and layout in a grouped toolbar, with a fixed add-item action at the lower right.
-- This is the main component to extend for the new collection display modes.
+- Renders and filters catalogue entries, manages collection/detail modals and persists catalogue view state during navigation.
+- Owns the search, filter, sort, catalogue-mode, layout and box-set-card controls.
+
+**`web/app/components/AddCatalogItem.tsx` and `EditMovieForm.tsx`**
+- Implement the add-item flow and movie/physical-edition edit modal.
+
+**`web/package.json`**
+- Defines the Next.js development, production start, build and lint commands.
+
+**`web/app/movies/[movieId]/page.tsx`**
+- Displays the movie detail page, its watched toggle and OMDb details through the server-side cache helper.
+
+**`web/lib/omdb.ts`**
+- Fetches and caches OMDb details server-side by IMDb ID.
+
+**`web/lib/cover-images.ts`**
+- Validates, stores and removes uploaded or remote cover images.
 
 **`importer/src/import-covers.ts`**
 - Imports cover URLs from `importer/input/covers.json`.
@@ -126,9 +177,18 @@ This is the structure reconstructed from previous development discussions. Alway
 - Writes unmatched entries to `covers-not-imported.json`.
 - This was designed as a one-off import utility, not necessarily as a permanent application feature.
 
+**`importer/src/index.ts`, `importer.ts`, `mapper.ts`, `csv-parser.ts` and `check-import.ts`**
+- Implement and validate the MyMovies CSV import workflow.
+
+**`importer/src/match-imdb.ts`, `import-imdb-matches.ts` and `export-missing-imdb.ts`**
+- Find candidate IMDb IDs, apply reviewed matches and export movies still missing an ID.
+
 **`importer/src/download-covers.ts`**
 - Downloads cover images from their original URLs.
 - Used to move cover assets from remote hosting to local storage.
+
+**`importer/scripts/scrape-covers.ts`**
+- Extracts cover URLs and titles from the saved MyMovies HTML input into a JSON file.
 
 **`web/public/covers/`**
 - Contains downloaded cover images.
@@ -140,9 +200,19 @@ This is the structure reconstructed from previous development discussions. Alway
 - The current requirement is to export only the `barcode` column.
 - Output location: `importer/output/barcodes.csv`.
 
+**`importer/src/export-query.ts`**
+- Runs a read-only SQL query from a file and serializes the result as CSV.
+
 ## 4. Data model and domain concepts
 
 The central design decision is to distinguish between a logical movie, its physical copies and the collections to which those copies belong.
+
+### Enums
+
+- `MediaType`: `MOVIE`, `TV_SERIES`.
+- `Format`: `DVD`, `BLURAY`, `UHD4K`, `HDDVD`, `VHS`, `OTHER`.
+- `EditionType`: `STANDARD`, `STEELBOOK`, `COLLECTOR`, `DIGIBOOK`, `LIMITED`, `OTHER`.
+- `Condition`: `NEW`, `LIKE_NEW`, `GOOD`, `FAIR`, `POOR`.
 
 ### Movie
 
@@ -155,15 +225,10 @@ Examples:
 - The Sopranos
 
 It contains information such as:
-- `id`
-- `title`
-- `mediaType`
-- `year`
-- `director`
-- `originalTitle`
-- `imdbId` (optional; may be shared by multiple Movie records)
-- `runtime`
-- `actors`
+- `id`, `title`, `originalTitle`, `mediaType` (defaults to `MOVIE`).
+- `year`, `director`, `runtime`, `actors`.
+- `imdbId` (optional and not unique; multiple Movie records may share it).
+- `editions`, `createdAt`, `updatedAt`.
 
 `mediaType` distinguishes between films and TV series. The project adopted an enum-based approach rather than using free text.
 
@@ -177,23 +242,13 @@ Represents an actual physical edition/copy of a movie or TV series.
 
 A single Movie can have multiple PhysicalEdition records.
 
-Relevant fields discussed:
-- `id`
-- `format`
-- `barcode`
-- `coverUrl`
-- `isBoxSet`
-- `collectionName`
-- `collectionId`
-- `seasonNumber`
+- Identity and relationships: `id`, required `movieId` / `movie`, optional `collectionId` / `collection`.
+- Edition data: `format`, optional `barcode`, `asin`, `seasonNumber`, `editionType`, `editionTitle`, `isBoxSet`, `collectionName`, `quantity` (defaults to 1).
+- Cover and release data: `coverUrl`, `coverLocal`, `country`, `releaseDate`.
+- Purchase and personal data: `purchaseDate`, `purchasePrice`, `location`, `condition`, `notes`, `myMoviesId`.
+- Timestamps: `createdAt`, `updatedAt`.
 
-The actual schema also includes:
-- `editionType`: STANDARD, STEELBOOK, COLLECTOR, DIGIBOOK, LIMITED or OTHER.
-- `editionTitle`.
-- `quantity`, default 1.
-- `country`, `releaseDate`, `purchaseDate`, `purchasePrice`, `location`, `condition` and `notes`.
-- `asin`, `coverLocal`, `myMoviesId`.
-- Edition condition: NEW, LIKE_NEW, GOOD, FAIR or POOR.
+The database does not enforce barcode uniqueness. Application actions check for duplicate barcodes when adding editions.
 
 `seasonNumber` is a **string**, not an integer. This is intentional because season identifiers may contain values such as `6 - Parte 1` and `6 - Parte 2`.
 
@@ -202,6 +257,7 @@ Each PhysicalEdition belongs to one Movie and may optionally belong to a Collect
 ### Collection
 
 Represents a physical box set or collection containing multiple physical editions.
+It has `id`, `name`, optional `barcode` and `coverUrl`, `editions`, `createdAt` and `updatedAt`.
 
 Known Prisma model structure:
 
@@ -220,6 +276,10 @@ model Collection {
 The relationship is between Collection and PhysicalEdition, not directly between Collection and Movie. Each collection contains editions, and each edition is linked to one logical movie.
 
 This distinction matters because a collection contains physical editions, and those editions are linked to logical movies.
+
+### OmdbTitle
+
+Stores cached OMDb data independently of Movie, keyed by `imdbId`. Fields are `title`, `type`, `year`, `rated`, `released`, `runtime`, `country`, `genre`, `director`, `writer`, `actors`, `plot`, `poster`, `imdbRating`, `imdbVotes`, `metascore`, JSON `ratings` and `fetchedAt`. It has no direct Prisma relation to Movie; `Movie.imdbId` is the lookup key.
 
 ### Example: Matrix Ultimate Collection
 
@@ -257,15 +317,17 @@ The season identifier is stored as a string to support special cases and split s
 The application has a main catalogue that retrieves Movie records and their PhysicalEdition records.
 
 Previously implemented frontend capabilities:
-- Grid and list display.
+- Copertine, Lista and Scaffale display modes (Scaffale is the fresh-visit default).
 - Text search.
 - Filtering by physical format.
 - Filtering by media type.
 - Sorting.
 - Display of movie cover images.
-- Switching between a complete catalogue view and the collection view.
+- Switching between Tutti and Solo cofanetti catalogue modes.
 - Collection cards and a collection detail modal.
 - Collection modal context is restored when returning from a movie detail page opened inside that modal.
+- A collapsed filter panel and a fixed add-item button.
+- The home title is centered, with compact statistics chips using distinct icons.
 
 Main implementation:
 - `web/app/page.tsx`
@@ -276,9 +338,7 @@ Main implementation:
 
 The project uses the `mediaType` enum to distinguish films from TV series.
 
-The frontend filter is:
-
-`Tutti | 🎬 Film | 📺 Serie TV`
+The catalogue filters include media type (`Tutti | Film | Serie TV`), physical-edition format, genre, director and country. Genre and country options come from cached OMDb metadata, with comma-separated values treated as individual options. The director filter is free text with autocomplete suggestions from cached OMDb and Movie record data; it matches partial names without case sensitivity.
 
 The home-page statistics are:
 - Number of films.
@@ -287,6 +347,7 @@ The home-page statistics are:
 
 `page.tsx` selects `mediaType` for every movie and passes it to `MovieCatalog`.
 The list and card views use it to identify TV series and display season numbers.
+The statistics count Movie records by media type and PhysicalEdition rows. “Visualizzati” counts the items rendered in the current catalogue mode and filters; a collection card can represent multiple editions.
 
 ### 5.3 Cover images
 
@@ -314,12 +375,12 @@ Example database value:
 
 Do not save paths such as `/Users/...` in the database.
 
-A cover fallback is currently used in the frontend:
-1. Use the cover of the PhysicalEdition, if available.
-2. Otherwise, use the cover of the associated Collection, if available.
+Cover selection depends on the catalogue context:
+- Collection cards use the Collection's `coverUrl`.
+- Movie entries use their PhysicalEdition cover. For editions linked to a Collection, a cached OMDb poster is the fallback; a collection cover is not used as the movie cover.
+- The collection modal uses an available edition cover for each movie, then its cached OMDb poster.
 
-The collection relationship is nested under each edition, not directly under `Movie`.
-`page.tsx` selects collection `id`, `name` and `coverUrl`.
+The collection relationship is nested under each edition, not directly under `Movie`. `page.tsx` selects collection `id`, `name` and `coverUrl`.
 
 ### 5.4 Barcode export
 
@@ -418,16 +479,19 @@ npm run import:imdb-matches -- --file importer/output/no-match.csv
 The importer validates IMDb ID format and database movie ID/title/year/media type.
 It updates everything in one transaction, leaves existing identical IDs unchanged, and rejects conflicts without partially applying the report.
 
-As of 2026-12-01, the local database contains 400 movies: 395 with an IMDb ID and 5 without one.
-The latest `npm run export:missing-imdb` wrote those five records to `importer/output/no-match.csv`.
+As a historical snapshot from 2026-12-01, the local database contained 400 movies: 395 with an IMDb ID and 5 without one. The latest `npm run export:missing-imdb` wrote those five records to `importer/output/no-match.csv`; re-query before relying on these counts.
 
 ### 5.7 Movie detail page and OMDb cache
 
-The detail route is implemented at `web/app/movies/[movieId]/page.tsx`. Catalogue cards and collection movie entries link to it. It displays the OMDb poster, title type, year, age rating, release date, runtime, country, genre, director, writers, plot, cast, IMDb rating and votes, Metascore, and other OMDb ratings. Titles without an IMDb ID and unavailable OMDb data have explicit fallbacks.
+The detail route is implemented at `web/app/movies/[movieId]/page.tsx`. Catalogue cards and collection movie entries link to it. It displays the OMDb poster, title type, year, age rating, release date, runtime, country, genre, director, writers, plot, cast, IMDb rating and votes, Metascore, and other OMDb ratings. Titles without an IMDb ID and unavailable OMDb data have explicit fallbacks. An accessible X in the detail card's top-right corner links back to the catalogue.
 
 `web/lib/omdb.ts` retrieves details on demand using `OMDB_API_KEY`. For local development, set it in `web/.env`; in production, set it in the root `.env` in the Raspberry Pi deployment directory. Docker Compose passes it to the web container. The deployment script does not copy environment files or secrets. Successful responses are stored in the `OmdbTitle` Prisma model, keyed by IMDb ID; repeated Movie records sharing that IMDb ID reuse the same row. The database is the canonical cache: the external fetch uses `cache: "no-store"`, successful responses are read from the database on later visits, and failed/unavailable responses are not cached. There is no automatic expiration or refresh; a cached title remains as first fetched unless a deliberate refresh mechanism is added.
 
 The catalogue page reads cached OMDb posters from `OmdbTitle` for all movie IMDb IDs without making OMDb requests. When an edit modal opens without a cached poster, a server action resolves the movie's OMDb details through `getOmdbDetails`: it calls OMDb only if the IMDb ID has no cached row, then stores the response in `OmdbTitle`. The edit modal uses the poster in its header and keeps each edition's own cover preview in that edition's section.
+Watched status is stored on `Movie` (default `false`), not on physical editions or collections. The eye toggle is available below the IMDb link on the OMDb detail page.
+The `20261202121453_add_movie_watched` migration adds the field and has been applied to the local database. Apply it in other environments with `npx prisma migrate deploy`.
+
+Run `npm run omdb:backfill` from the project root to fetch OMDb details for unique IMDb IDs that are not yet cached. It loads configuration from `web/.env`, processes requests sequentially with a one-second delay, reports failures and exits with a non-zero status if any title could not be fetched. Failed titles are not cached and can be retried by running the command again. Pass `--dry-run` after `--` to preview how many titles need fetching without calling OMDb.
 
 The `OmdbTitle` model stores normalized OMDb fields and all ratings in a JSON column. It is intentionally independent of `Movie`, because an IMDb ID can be present before its OMDb details have been fetched and can be shared by multiple Movie records.
 
@@ -442,7 +506,7 @@ Collection display and modal behavior are implemented; preserve these rules when
 The catalogue has two main modes:
 
 1. **Tutti**
-2. **Collezioni**
+2. **Solo cofanetti**
 
 #### Mode A: Tutti
 
@@ -453,7 +517,7 @@ The implementation combines collection cards and standalone entries:
 - Cards/list rows show the collection name as a prominent button that opens the collection modal.
 - For a movie entry linked to a collection, its edition cover takes precedence, followed by its cached OMDb poster; the collection cover is not used as a fallback in this mode.
 
-#### Mode B: Collezioni
+#### Mode B: Solo cofanetti
 
 A collection-only mode and collection cards are implemented.
 Selecting a card opens a modal showing:
@@ -467,7 +531,10 @@ The modal does not currently expose all edition fields such as format, barcode, 
 In the collection modal, a movie's own edition cover is used first; if it is missing, its cached OMDb poster is the fallback.
 
 The catalogue view, filters, sorting, active collection modal and scroll position are saved in `sessionStorage` and restored when returning from a movie detail page. Movie detail links use Next.js's default scroll-to-top behavior; the catalogue restores its prior state when revisited.
-The filter, sort and display controls are grouped in a dark, collapsible panel, closed on a fresh visit and restored after catalogue navigation.
+The dark, collapsible filter panel contains search, media type, physical-edition format, genre, director, country, watched status and catalogue mode controls. Watched status uses a segmented control with Da vedere, Visti and Tutti. The filter toggle, clear-filters icon, sorting control and view selector sit above the panel. Filter and catalogue state is restored after catalogue navigation.
+The icon-only “Pulisci filtri” button sits beside the filter toggle and resets search, media type, format, genre, director, country, watched status and the “Mostra i cofanetti come schede” checkbox to their defaults, without changing the sort order or catalogue view.
+The “Mostra i cofanetti come schede” checkbox sits beside the Catalog mode buttons, uses the same dark field styling and defaults to off for a fresh catalogue state. Its selected value is restored with the rest of the saved catalogue state.
+When collection cards are enabled, active movie filters only show collections containing at least one matching movie; with no active filters, all collections remain visible.
 The layout selector offers Copertine, Lista and Scaffale; Scaffale is the default for a fresh visit. The selected view is saved with the rest of the catalogue navigation state. Scaffale uses a responsive compact grid showing only the poster and title; the poster/title opens movie details, edit remains available as a small overlay action, and a box-set icon opens its collection modal. Collection tiles in this view show only their cover and name.
 
 ### Important edge cases
@@ -551,18 +618,27 @@ Current limitations:
 
 ## 8. Other pending development tasks
 
-Suggested priority order:
+The collection display scenarios described in section 6 are implemented; do not treat the old collection-mode/toggle fixes as open tasks.
 
-1. Fix standalone editions in collection mode.
-2. Fix mixed collected/standalone editions and movies in multiple collections.
-3. Fix the collection-card toggle behavior.
-4. Expand collection detail fields.
-5. Complete rich edition fields in `saveMovie()`.
-6. Add collection reassociation/removal editing.
-7. Verify sorting and filtering in collection/standalone modes.
-8. Complete the generic CSV import/export functionality.
-9. Improve duplicate detection and validation during import.
-10. Add deletion functionality for movies, editions and collections.
+Remaining implementation and quality tasks:
+
+1. Expand the collection modal to expose edition-level details such as format, barcode, edition type and quantity.
+2. Complete rich edition fields in `saveMovie()`.
+3. Add editing to reassign or remove a physical edition's Collection.
+4. Complete generic CSV import/export functionality, including exporting the catalogue to CSV.
+5. Add catalogue export to PDF.
+6. Improve duplicate detection and validation during import.
+7. Add deletion functionality for movies, editions and collections.
+8. Add regression tests for collection, sorting and filtering edge cases.
+9. Improve movie creation with IMDb identification: allow entering an IMDb ID, fetch and cache OMDb details when one is provided, and suggest candidate IMDb IDs based on the entered movie data.
+
+### Possible future features (not implemented)
+
+- **Loan tracking:** add a nullable string such as `borrowedTo` to physical editions and collections, then add a catalogue filter to find items currently on loan.
+- **Tags:** allow one or more user-defined text tags on physical editions and collections. Filter by selecting one or more existing tags; the filter itself should not be free-text.
+- **On-demand plot translation:** let the user request an Italian translation while keeping the original plot available. The translation provider is undecided.
+- **Additional OMDb fields:** consider displaying languages, awards, box office, DVD release date, production company and official website where available.
+- **Shared physical editions:** consider a many-to-many relation between physical editions and movies so one physical item can contain multiple titles without duplicating edition records.
 
 ## 9. Development environment and commands
 
@@ -593,6 +669,8 @@ cd /Users/alessiomariofanelli/work/movieshelf/web
 npm run build
 npm run lint
 ```
+
+There is no automated test suite configured yet; the root `npm test` script is still a placeholder.
 
 ### Import MyMovies CSV
 
@@ -636,6 +714,16 @@ From the project root:
 ```bash
 npx tsx importer/src/export-queries.ts
 ```
+
+### Populate the OMDb cache
+
+From the project root, with `OMDB_API_KEY` and `DATABASE_URL` configured in `web/.env`:
+
+```bash
+npm run omdb:backfill
+```
+
+Use `npm run omdb:backfill -- --dry-run` to preview the number of uncached IMDb IDs without making external requests.
 
 ### Raspberry Pi deployment
 
@@ -691,13 +779,7 @@ ORDER BY m.title;
 
 ### Current repository state
 
-As of 2026-12-01:
-- The branch is `main`.
-- It is two commits ahead of `origin/main`.
-- The two recent commits are:
-  - `57eecf5` — Docker compose, deployment configuration and Next.js standalone setup.
-  - `1e109f1` — Raspberry Pi deployment script and deployment environment example.
-- The worktree should be checked before starting new work because uncommitted changes may have been added after this handoff.
+Branch, commit and worktree status are volatile. Check `git status -sb` and recent commits before starting work; do not treat a recorded repository snapshot as current state.
 
 ## 10. Development guidelines for the AI coding assistant
 
@@ -709,7 +791,7 @@ When working on MovieShelf, follow these rules:
 4. **Do not model a box set as a Movie.** Collections are separate entities linked to PhysicalEdition.
 5. **Avoid duplicate Movie records.** Reuse an existing Movie when adding another physical edition of the same title and media type.
 6. **Use database transactions** for operations that create or associate multiple related records.
-7. **Preserve existing catalogue features.** Search, filters, sorting, grid/list views and cover fallbacks must continue to work after changes.
+7. **Preserve existing catalogue features.** Search, filters, sorting, Copertine/Lista/Scaffale views and context-specific cover fallbacks must continue to work after changes.
 8. **Keep cover paths compatible with Next.js static serving.** Use `/covers/...` paths for locally stored images.
 9. **Avoid unnecessary complexity.** This is a personal project; favor straightforward, maintainable implementations.
 10. **Make changes incrementally.** Explain which files need modification, implement one feature at a time, and provide commands to test it.
@@ -719,27 +801,6 @@ When working on MovieShelf, follow these rules:
 
 ## 11. Immediate next steps
 
-The next implementation pass should start with collection correctness:
-
-**Step 1 – Collection display**
-- Fix standalone editions in the “Collezioni” mode.
-- Fix the toggle so collection cards do not hide collected editions incorrectly.
-- Support movies with both standalone and collected editions.
-- Preserve movies appearing in multiple collections.
-
-**Step 2 – Collection details**
-- Include every relevant edition field in the collection payload.
-- Display format, barcode, season and edition metadata.
-- Ensure sorting/search/filter behavior remains coherent.
-
-**Step 3 – Add/edit completeness**
-- Extend the add flow to richer PhysicalEdition fields.
-- Add collection reassociation in the edit flow.
-- Verify duplicate barcode behavior and cover cleanup.
-
-**Step 4 – IMDb detail page**
-- Choose the data provider and confirm its access/licensing constraints.
-- Add a detail route linked from catalogue cards.
-- Display available IMDb-associated metadata, with a clear fallback when the ID or data is missing.
+No specific next feature has been selected. The remaining implementation tasks and proposed future features are listed in section 8. Items under “Possible future features” are ideas only and are not implemented.
 
 The goal is to evolve MovieShelf as a practical personal catalogue, keeping the existing data and relationships intact.

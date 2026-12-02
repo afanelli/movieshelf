@@ -46,6 +46,7 @@ model Movie {
 
   year          Int?
   imdbId        String?
+  watched       Boolean  @default(false)
 
   runtime       Int?
 

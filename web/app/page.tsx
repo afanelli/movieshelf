@@ -15,6 +15,7 @@ export default async function Home() {
         imdbId: true,
         year: true,
         director: true,
+        watched: true,
         mediaType: true,
         editions: {
           select: {
@@ -56,17 +57,32 @@ export default async function Home() {
       movies.flatMap((movie) => (movie.imdbId ? [movie.imdbId] : []))
     )
   );
-  const omdbPosters = movieImdbIds.length > 0
+  const omdbMetadata = movieImdbIds.length > 0
     ? await prisma.omdbTitle.findMany({
         where: { imdbId: { in: movieImdbIds } },
-        select: { imdbId: true, poster: true },
+        select: {
+          imdbId: true,
+          poster: true,
+          genre: true,
+          director: true,
+          country: true,
+        },
       })
     : [];
-  const posterByImdbId = new Map(omdbPosters.map(({ imdbId, poster }) => [imdbId, poster]));
-  const catalogMovies = movies.map((movie) => ({
-    ...movie,
-    omdbPoster: movie.imdbId ? posterByImdbId.get(movie.imdbId) ?? null : null,
-  }));
+  const omdbByImdbId = new Map(
+    omdbMetadata.map((metadata) => [metadata.imdbId, metadata])
+  );
+  const catalogMovies = movies.map((movie) => {
+    const metadata = movie.imdbId ? omdbByImdbId.get(movie.imdbId) : undefined;
+
+    return {
+      ...movie,
+      omdbPoster: metadata?.poster ?? null,
+      omdbGenre: metadata?.genre ?? null,
+      omdbDirector: metadata?.director ?? null,
+      omdbCountry: metadata?.country ?? null,
+    };
+  });
 
   const movieCount = movies.filter(
     m => m.mediaType === "MOVIE"

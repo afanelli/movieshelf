@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { prisma } from "@/lib/prisma";
 import { getOmdbDetails } from "@/lib/omdb";
+import WatchedToggle from "../../components/WatchedToggle";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,7 @@ export default async function MovieDetailPage({ params }: MovieDetailPageProps) 
       title: true,
       mediaType: true,
       imdbId: true,
+      watched: true,
     },
   });
 
@@ -124,6 +126,13 @@ export default async function MovieDetailPage({ params }: MovieDetailPageProps) 
                 IMDb ID non disponibile per questo titolo.
               </p>
             )}
+            <WatchedToggle
+              movieId={movie.id}
+              title={movie.title}
+              watched={movie.watched}
+              showLabel
+              className="mt-4 self-start"
+            />
           </div>
         </header>
 

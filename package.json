@@ -22,6 +22,7 @@
     "match:imdb:apply": "tsx importer/src/match-imdb.ts --apply",
     "import:imdb-matches": "tsx importer/src/import-imdb-matches.ts",
     "export:missing-imdb": "tsx importer/src/export-missing-imdb.ts",
+    "omdb:backfill": "node --env-file=web/.env --import tsx importer/src/backfill-omdb-cache.ts",
     "deploy": "node --env-file=.env.deploy --import tsx scripts/deploy.ts"
   },
   "repository": {

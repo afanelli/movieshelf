@@ -1,5 +1,5 @@
 import { Prisma, type OmdbTitle } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "./prisma";
 
 type OmdbResponse = {
   Response: string;

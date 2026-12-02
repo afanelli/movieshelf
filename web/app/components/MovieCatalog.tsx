@@ -6,12 +6,24 @@ import Image from "next/image";
 import AddCatalogItem from "./AddCatalogItem";
 import EditMovieForm, { type EditableMovie } from "./EditMovieForm";
 
-type Movie = EditableMovie & { omdbPoster: string | null };
+type Movie = EditableMovie & {
+  watched: boolean;
+  omdbPoster: string | null;
+  omdbGenre: string | null;
+  omdbDirector: string | null;
+  omdbCountry: string | null;
+};
 type MovieEdition = Movie["editions"][number];
 type MovieEditionEntry = { movie: Movie; edition: MovieEdition | null };
 type CatalogEntry =
   | { type: "collection"; collection: CollectionSummary }
   | { type: "movie"; entry: MovieEditionEntry };
+
+type WatchedFilter = "ALL" | "WATCHED" | "UNWATCHED";
+
+function isWatchedFilter(value: unknown): value is WatchedFilter {
+  return value === "ALL" || value === "WATCHED" || value === "UNWATCHED";
+}
 
 type CatalogViewState = {
   view: "grid" | "list" | "shelf";
@@ -20,6 +32,10 @@ type CatalogViewState = {
   mediaType: string;
   search: string;
   format: string;
+  genre: string;
+  director: string;
+  country: string;
+  watchedFilter: WatchedFilter;
   sort: string;
   selectedCollectionId: string | null;
   filtersOpen: boolean;
@@ -60,6 +76,10 @@ function readCatalogState(): SavedCatalogState | null {
       typeof value.mediaType !== "string" ||
       typeof value.search !== "string" ||
       typeof value.format !== "string" ||
+      (value.genre !== undefined && typeof value.genre !== "string") ||
+      (value.director !== undefined && typeof value.director !== "string") ||
+      (value.country !== undefined && typeof value.country !== "string") ||
+      (value.watchedFilter !== undefined && !isWatchedFilter(value.watchedFilter)) ||
       typeof value.sort !== "string" ||
       (value.filtersOpen !== undefined && typeof value.filtersOpen !== "boolean") ||
       (value.selectedCollectionId !== undefined &&
@@ -82,6 +102,13 @@ function readCatalogState(): SavedCatalogState | null {
       mediaType: value.mediaType,
       search: value.search,
       format: value.format,
+      genre: typeof value.genre === "string" ? value.genre : "ALL",
+      director:
+        typeof value.director === "string" && value.director !== "ALL"
+          ? value.director
+          : "",
+      country: typeof value.country === "string" ? value.country : "ALL",
+      watchedFilter: isWatchedFilter(value.watchedFilter) ? value.watchedFilter : "ALL",
       sort: value.sort,
       selectedCollectionId:
         typeof value.selectedCollectionId === "string" ? value.selectedCollectionId : null,
@@ -198,6 +225,39 @@ function sortMovies(items: Movie[], sort: string) {
   });
 }
 
+function splitMetadataValues(value: string | null) {
+  return value?.split(",").map((item) => item.trim()).filter(Boolean) ?? [];
+}
+
+function collectMetadataValues(values: (string | null)[]) {
+  const uniqueValues = new Map<string, string>();
+
+  for (const value of values) {
+    for (const item of splitMetadataValues(value)) {
+      const key = item.toLocaleLowerCase();
+      if (!uniqueValues.has(key)) uniqueValues.set(key, item);
+    }
+  }
+
+  return [...uniqueValues.values()].sort((a, b) =>
+    a.localeCompare(b, "it", { sensitivity: "base" })
+  );
+}
+
+function matchesMetadataValue(value: string | null, selectedValue: string) {
+  const normalizedSelectedValue = selectedValue.toLocaleLowerCase();
+  return splitMetadataValues(value).some(
+    (item) => item.toLocaleLowerCase() === normalizedSelectedValue
+  );
+}
+
+function matchesMetadataSearch(value: string | null, query: string) {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  return splitMetadataValues(value).some((item) =>
+    item.toLocaleLowerCase().includes(normalizedQuery)
+  );
+}
+
 function sortMoviesByYear(items: Movie[]) {
   return [...items].sort((a, b) => {
     if (a.year === null) return b.year === null ? a.title.localeCompare(b.title) : 1;
@@ -282,7 +342,7 @@ export default function MovieCatalog({
 }) {
   const [view, setView] = useState<CatalogViewState["view"]>("shelf");
   const [displayMode, setDisplayMode] = useState<"all" | "collections">("all");
-  const [showCollectionCards, setShowCollectionCards] = useState(true);
+  const [showCollectionCards, setShowCollectionCards] = useState(false);
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
   const [collectionAddRequest, setCollectionAddRequest] = useState<{
     requestId: number;
@@ -291,6 +351,12 @@ export default function MovieCatalog({
   const [mediaType, setMediaType] = useState("ALL");
   const [search, setSearch] = useState("");
   const [format, setFormat] = useState("ALL");
+  const [genre, setGenre] = useState("ALL");
+  const [director, setDirector] = useState("");
+  const [directorSuggestionsOpen, setDirectorSuggestionsOpen] = useState(false);
+  const [activeDirectorSuggestion, setActiveDirectorSuggestion] = useState(-1);
+  const [country, setCountry] = useState("ALL");
+  const [watchedFilter, setWatchedFilter] = useState<WatchedFilter>("ALL");
   const [sort, setSort] = useState("TITLE_ASC");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [hasRestoredState, setHasRestoredState] = useState(false);
@@ -302,6 +368,10 @@ export default function MovieCatalog({
     mediaType,
     search,
     format,
+    genre,
+    director,
+    country,
+    watchedFilter,
     sort,
     selectedCollectionId,
     filtersOpen,
@@ -317,6 +387,10 @@ export default function MovieCatalog({
         setMediaType(savedState.mediaType);
         setSearch(savedState.search);
         setFormat(savedState.format);
+        setGenre(savedState.genre);
+        setDirector(savedState.director);
+        setCountry(savedState.country);
+        setWatchedFilter(savedState.watchedFilter);
         setSort(savedState.sort);
         setSelectedCollectionId(savedState.selectedCollectionId);
         setFiltersOpen(savedState.filtersOpen);
@@ -341,6 +415,10 @@ export default function MovieCatalog({
       mediaType,
       search,
       format,
+      genre,
+      director,
+      country,
+      watchedFilter,
       sort,
       selectedCollectionId,
       filtersOpen,
@@ -349,6 +427,10 @@ export default function MovieCatalog({
     displayMode,
     filtersOpen,
     format,
+    genre,
+    director,
+    country,
+    watchedFilter,
     mediaType,
     search,
     showCollectionCards,
@@ -367,6 +449,10 @@ export default function MovieCatalog({
       mediaType,
       search,
       format,
+      genre,
+      director,
+      country,
+      watchedFilter,
       sort,
       selectedCollectionId,
       filtersOpen,
@@ -375,6 +461,10 @@ export default function MovieCatalog({
     displayMode,
     filtersOpen,
     format,
+    genre,
+    director,
+    country,
+    watchedFilter,
     hasRestoredState,
     mediaType,
     search,
@@ -403,6 +493,30 @@ export default function MovieCatalog({
     };
   }, [hasRestoredState]);
 
+  const availableGenres = useMemo(
+    () => collectMetadataValues(movies.map((movie) => movie.omdbGenre)),
+    [movies]
+  );
+  const availableDirectors = useMemo(
+    () =>
+      collectMetadataValues(
+        movies.flatMap((movie) => [movie.omdbDirector, movie.director])
+      ),
+    [movies]
+  );
+  const directorSuggestions = useMemo(() => {
+    const query = director.trim().toLocaleLowerCase();
+    if (!query) return [];
+
+    return availableDirectors
+      .filter((value) => value.toLocaleLowerCase().includes(query))
+      .slice(0, 8);
+  }, [availableDirectors, director]);
+  const availableCountries = useMemo(
+    () => collectMetadataValues(movies.map((movie) => movie.omdbCountry)),
+    [movies]
+  );
+
   const filteredMovies = useMemo(
     () =>
       sortMovies(
@@ -415,6 +529,25 @@ export default function MovieCatalog({
 
             return movie.mediaType === mediaType;
           })
+          .filter(
+            (movie) =>
+              genre === "ALL" || matchesMetadataValue(movie.omdbGenre, genre)
+          )
+          .filter(
+            (movie) =>
+              !director.trim() ||
+              matchesMetadataSearch(movie.omdbDirector, director) ||
+              matchesMetadataSearch(movie.director, director)
+          )
+          .filter(
+            (movie) =>
+              country === "ALL" || matchesMetadataValue(movie.omdbCountry, country)
+          )
+          .filter(
+            (movie) =>
+              watchedFilter === "ALL" ||
+              movie.watched === (watchedFilter === "WATCHED")
+          )
           .map((movie) => ({
             ...movie,
             editions: movie.editions.filter(
@@ -424,7 +557,7 @@ export default function MovieCatalog({
           .filter((movie) => format === "ALL" || movie.editions.length > 0),
         sort
       ),
-    [format, mediaType, movies, search, sort]
+    [country, director, format, genre, mediaType, movies, search, sort, watchedFilter]
   );
 
   const filteredMovieEntries = useMemo(
@@ -453,17 +586,40 @@ export default function MovieCatalog({
         buildCollections(filteredMovies).map((collection) => collection.id)
       );
       const normalizedSearch = search.toLowerCase();
+      const hasActiveMovieFilters =
+        mediaType !== "ALL" ||
+        format !== "ALL" ||
+        genre !== "ALL" ||
+        Boolean(director.trim()) ||
+        country !== "ALL" ||
+        watchedFilter !== "ALL";
 
       return sortCollections(
-        allCollections.filter((collection) =>
-          !normalizedSearch ||
-          collection.name.toLowerCase().includes(normalizedSearch) ||
-          collectionsWithMatchingMovies.has(collection.id)
-        ),
+        allCollections.filter((collection) => {
+          const hasMatchingMovie = collectionsWithMatchingMovies.has(collection.id);
+          if (hasActiveMovieFilters && !hasMatchingMovie) return false;
+
+          return (
+            !normalizedSearch ||
+            collection.name.toLowerCase().includes(normalizedSearch) ||
+            hasMatchingMovie
+          );
+        }),
         sort
       );
     },
-    [allCollections, filteredMovies, search, sort]
+    [
+      allCollections,
+      country,
+      director,
+      filteredMovies,
+      format,
+      genre,
+      mediaType,
+      search,
+      sort,
+      watchedFilter,
+    ]
   );
   const catalogEntries = useMemo(() => {
     const movieEntries = showCollectionCards ? standaloneMovieEntries : filteredMovieEntries;
@@ -790,44 +946,176 @@ export default function MovieCatalog({
 
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          aria-expanded={filtersOpen}
-          aria-controls="catalog-filters"
-          onClick={() => setFiltersOpen((open) => !open)}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-100 shadow-sm transition hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
+      <div className="mb-4 flex flex-nowrap items-center justify-between gap-2">
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            aria-label="Filtri"
+            title="Filtri"
+            aria-expanded={filtersOpen}
+            aria-controls="catalog-filters"
+            onClick={() => setFiltersOpen((open) => !open)}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-100 shadow-sm transition hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              className="h-5 w-5"
+            >
+              <path d="M4 7h9M17 7h3M4 17h3m5 0h8" />
+              <circle cx="15" cy="7" r="2" />
+              <circle cx="9" cy="17" r="2" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Pulisci filtri"
+            title="Pulisci filtri"
+            onClick={() => {
+              setSearch("");
+              setMediaType("ALL");
+              setFormat("ALL");
+              setGenre("ALL");
+              setDirector("");
+              setCountry("ALL");
+              setWatchedFilter("ALL");
+              setShowCollectionCards(false);
+              setDirectorSuggestionsOpen(false);
+              setActiveDirectorSuggestion(-1);
+            }}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-100 shadow-sm transition hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-5 w-5"
+            >
+              <path d="M4 5h16l-6.5 7.5v5.5l-3 1.5v-7L4 5Z" />
+              <path d="m16 15 4 4m0-4-4 4" />
+            </svg>
+          </button>
+          <label
+            title="Ordinamento"
+            className="relative inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300 shadow-sm transition hover:bg-slate-800 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-sky-500"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="pointer-events-none h-5 w-5"
+            >
+              <path d="M4 6h11M4 12h8M4 18h5M19 5v14m0 0-3-3m3 3 3-3" />
+            </svg>
+            <select
+              id="catalog-sort"
+              aria-label="Ordinamento"
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            >
+              <option value="TITLE_ASC">Titolo A-Z</option>
+              <option value="TITLE_DESC">Titolo Z-A</option>
+              <option value="YEAR_DESC">Anno più recente</option>
+              <option value="YEAR_ASC">Anno più vecchio</option>
+            </select>
+          </label>
+        </div>
+        <div
+          role="group"
+          aria-label="Visualizzazione catalogo"
+          className="inline-flex shrink-0 rounded-xl bg-slate-800 p-1"
         >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            className="h-4 w-4"
+          <button
+            type="button"
+            aria-label="Copertine"
+            title="Copertine"
+            aria-pressed={view === "grid"}
+            onClick={() => setView("grid")}
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-lg transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 ${
+              view === "grid"
+                ? "bg-slate-700 text-white shadow-sm"
+                : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+            }`}
           >
-            <path d="M4 7h9M17 7h3M4 17h3m5 0h8" />
-            <circle cx="15" cy="7" r="2" />
-            <circle cx="9" cy="17" r="2" />
-          </svg>
-          <span>Filtri e ordinamento</span>
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="currentColor"
-            className={`h-4 w-4 transition-transform ${filtersOpen ? "rotate-180" : ""}`}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              className="h-5 w-5"
+            >
+              <rect x="6" y="3" width="12" height="18" rx="1.5" />
+              <path d="M9 15h6M9 18h4" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Lista"
+            title="Lista"
+            aria-pressed={view === "list"}
+            onClick={() => setView("list")}
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-lg transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 ${
+              view === "list"
+                ? "bg-slate-700 text-white shadow-sm"
+                : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+            }`}
           >
-            <path
-              fillRule="evenodd"
-              d="M5.22 7.47a.75.75 0 0 1 1.06 0L10 11.19l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.53a.75.75 0 0 1 0-1.06Z"
-              clipRule="evenodd"
-            />
-          </svg>
-        </button>
-        <span className="text-sm text-slate-400">
-          Cerca, filtra e scegli come visualizzare il catalogo
-        </span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              className="h-5 w-5"
+            >
+              <path d="M9 6h11M9 12h11M9 18h11" />
+              <circle cx="5" cy="6" r=".8" fill="currentColor" stroke="none" />
+              <circle cx="5" cy="12" r=".8" fill="currentColor" stroke="none" />
+              <circle cx="5" cy="18" r=".8" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Scaffale"
+            title="Scaffale"
+            aria-pressed={view === "shelf"}
+            onClick={() => setView("shelf")}
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-lg transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 ${
+              view === "shelf"
+                ? "bg-slate-700 text-white shadow-sm"
+                : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+            }`}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              className="h-5 w-5"
+            >
+              <rect x="4" y="4" width="7" height="7" rx="1.5" />
+              <rect x="13" y="4" width="7" height="7" rx="1.5" />
+              <rect x="4" y="13" width="7" height="7" rx="1.5" />
+              <rect x="13" y="13" width="7" height="7" rx="1.5" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       {filtersOpen && (
@@ -835,7 +1123,7 @@ export default function MovieCatalog({
         id="catalog-filters"
         className="mb-6 rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-sm sm:p-5"
       >
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <label className="block min-w-0 sm:col-span-2 xl:col-span-1" htmlFor="catalog-search">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
               Cerca
@@ -897,126 +1185,238 @@ export default function MovieCatalog({
             </select>
           </label>
 
-          <label className="block min-w-0" htmlFor="catalog-sort">
+          <label className="block min-w-0" htmlFor="catalog-genre">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
-              Ordina per
+              Genere
             </span>
             <select
-              id="catalog-sort"
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
+              id="catalog-genre"
+              value={genre}
+              onChange={(e) => setGenre(e.target.value)}
               className="h-11 w-full rounded-xl border border-slate-700 bg-slate-800 px-3 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-4 focus:ring-sky-500/20"
             >
-              <option value="TITLE_ASC">Titolo A-Z</option>
-              <option value="TITLE_DESC">Titolo Z-A</option>
-              <option value="YEAR_DESC">Anno più recente</option>
-              <option value="YEAR_ASC">Anno più vecchio</option>
+              <option value="ALL">Tutti i generi</option>
+              {availableGenres.map((value) => (
+                <option key={value} value={value}>{value}</option>
+              ))}
             </select>
           </label>
+
+          <div className="block min-w-0">
+            <label
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300"
+              htmlFor="catalog-director"
+            >
+              Regia
+            </label>
+            <div className="relative">
+              <input
+                id="catalog-director"
+                type="text"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={directorSuggestionsOpen && directorSuggestions.length > 0}
+                aria-controls={
+                  directorSuggestionsOpen && directorSuggestions.length > 0
+                    ? "catalog-director-suggestions"
+                    : undefined
+                }
+                aria-activedescendant={
+                  activeDirectorSuggestion >= 0
+                    ? `catalog-director-suggestion-${activeDirectorSuggestion}`
+                    : undefined
+                }
+                autoComplete="off"
+                placeholder="Cerca per regista..."
+                value={director}
+                onFocus={() => setDirectorSuggestionsOpen(true)}
+                onBlur={() => {
+                  setDirectorSuggestionsOpen(false);
+                  setActiveDirectorSuggestion(-1);
+                }}
+                onChange={(e) => {
+                  setDirector(e.target.value);
+                  setDirectorSuggestionsOpen(true);
+                  setActiveDirectorSuggestion(-1);
+                }}
+                onKeyDown={(event) => {
+                  if (!directorSuggestionsOpen || directorSuggestions.length === 0) {
+                    if (event.key === "Escape") setDirectorSuggestionsOpen(false);
+                    return;
+                  }
+
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setActiveDirectorSuggestion((current) =>
+                      (current + 1) % directorSuggestions.length
+                    );
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    setActiveDirectorSuggestion((current) =>
+                      current <= 0 ? directorSuggestions.length - 1 : current - 1
+                    );
+                  } else if (event.key === "Enter" && activeDirectorSuggestion >= 0) {
+                    event.preventDefault();
+                    setDirector(directorSuggestions[activeDirectorSuggestion]);
+                    setDirectorSuggestionsOpen(false);
+                    setActiveDirectorSuggestion(-1);
+                  } else if (event.key === "Escape") {
+                    setDirectorSuggestionsOpen(false);
+                    setActiveDirectorSuggestion(-1);
+                  }
+                }}
+                className="h-11 w-full rounded-xl border border-slate-700 bg-slate-800 px-3 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-4 focus:ring-sky-500/20"
+              />
+              {directorSuggestionsOpen && directorSuggestions.length > 0 && (
+                <ul
+                  id="catalog-director-suggestions"
+                  role="listbox"
+                  className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-xl border border-slate-700 bg-slate-800 p-1 shadow-xl"
+                >
+                  {directorSuggestions.map((value, index) => (
+                    <li
+                      id={`catalog-director-suggestion-${index}`}
+                      key={value}
+                      role="option"
+                      aria-selected={activeDirectorSuggestion === index}
+                      onPointerDown={(event) => {
+                        event.preventDefault();
+                        setDirector(value);
+                        setDirectorSuggestionsOpen(false);
+                        setActiveDirectorSuggestion(-1);
+                      }}
+                      className={`cursor-pointer rounded-lg px-3 py-2 text-sm text-slate-100 ${
+                        activeDirectorSuggestion === index
+                          ? "bg-slate-700"
+                          : "hover:bg-slate-700/70"
+                      }`}
+                    >
+                      {value}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          <label className="block min-w-0" htmlFor="catalog-country">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
+              Paese
+            </span>
+            <select
+              id="catalog-country"
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              className="h-11 w-full rounded-xl border border-slate-700 bg-slate-800 px-3 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-4 focus:ring-sky-500/20"
+            >
+              <option value="ALL">Tutti i paesi</option>
+              {availableCountries.map((value) => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+          </label>
+
+          <div className="block min-w-0">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
+              Stato di visione
+            </span>
+            <div
+              role="group"
+              aria-label="Stato di visione"
+              className="inline-flex w-fit rounded-xl bg-slate-800 p-1"
+            >
+              {([
+                ["UNWATCHED", "Da vedere"],
+                ["WATCHED", "Visti"],
+                ["ALL", "Tutti"],
+              ] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={watchedFilter === value}
+                  onClick={() => setWatchedFilter(value)}
+                  className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+                    watchedFilter === value
+                      ? "bg-slate-700 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
         </div>
 
-        <div className="mt-4 flex flex-col gap-4 border-t border-slate-700 pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-4 border-t border-slate-700 pt-4">
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-300">
               Catalogo
             </span>
-            <div
-              role="group"
-              aria-label="Tipologia di catalogo"
-              className="inline-flex w-fit rounded-xl bg-slate-800 p-1"
-            >
-              <button
-                type="button"
-                aria-pressed={displayMode === "all"}
-                onClick={() => setDisplayMode("all")}
-                className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
-                  displayMode === "all"
-                    ? "bg-slate-700 text-white shadow-sm"
-                    : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
-                }`}
-              >
-                Tutti
-              </button>
-              <button
-                type="button"
-                aria-pressed={displayMode === "collections"}
-                onClick={() => setDisplayMode("collections")}
-                className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
-                  displayMode === "collections"
-                    ? "bg-slate-700 text-white shadow-sm"
-                    : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
-                }`}
-              >
-                Solo cofanetti
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-end justify-between gap-4 sm:justify-end">
-            {displayMode === "all" && (
-              <label
-                htmlFor="show-collections-toggle"
-                className="inline-flex cursor-pointer items-center gap-2 pb-2 text-sm text-slate-300"
-              >
-                <input
-                  id="show-collections-toggle"
-                  type="checkbox"
-                  checked={showCollectionCards}
-                  onChange={(e) => setShowCollectionCards(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-600 accent-sky-500 focus:ring-sky-500"
-                />
-                <span>Mostra i cofanetti come schede</span>
-              </label>
-            )}
-
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-300">
-                Visualizzazione
-              </span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <div
                 role="group"
-                aria-label="Visualizzazione catalogo"
-                className="inline-flex w-fit flex-wrap rounded-xl bg-slate-800 p-1"
+                aria-label="Tipologia di catalogo"
+                className="inline-flex w-fit rounded-xl bg-slate-800 p-1"
               >
                 <button
                   type="button"
-                  aria-pressed={view === "grid"}
-                  onClick={() => setView("grid")}
+                  aria-pressed={displayMode === "all"}
+                  onClick={() => setDisplayMode("all")}
                   className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
-                    view === "grid"
+                    displayMode === "all"
                       ? "bg-slate-700 text-white shadow-sm"
                       : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
                   }`}
                 >
-                  Copertine
+                  Tutti
                 </button>
                 <button
                   type="button"
-                  aria-pressed={view === "list"}
-                  onClick={() => setView("list")}
+                  aria-pressed={displayMode === "collections"}
+                  onClick={() => setDisplayMode("collections")}
                   className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
-                    view === "list"
+                    displayMode === "collections"
                       ? "bg-slate-700 text-white shadow-sm"
                       : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
                   }`}
                 >
-                  Lista
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={view === "shelf"}
-                  onClick={() => setView("shelf")}
-                  className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
-                    view === "shelf"
-                      ? "bg-slate-700 text-white shadow-sm"
-                      : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
-                  }`}
-                >
-                  Scaffale
+                  Solo cofanetti
                 </button>
               </div>
+              {displayMode === "all" && (
+                <label
+                  htmlFor="show-collections-toggle"
+                  className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm text-slate-300"
+                >
+                  <span className="relative inline-flex h-5 w-5 shrink-0">
+                    <input
+                      id="show-collections-toggle"
+                      type="checkbox"
+                      checked={showCollectionCards}
+                      onChange={(e) => setShowCollectionCards(e.target.checked)}
+                      className="peer h-5 w-5 appearance-none rounded-md border border-slate-700 bg-slate-800 transition checked:border-sky-500 checked:bg-sky-500 focus:border-sky-500 focus:outline-none focus:ring-4 focus:ring-sky-500/20"
+                    />
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="pointer-events-none absolute inset-0 hidden h-5 w-5 text-white peer-checked:block"
+                    >
+                      <path d="m5 10 3.2 3.2L15 6.5" />
+                    </svg>
+                  </span>
+                  <span>Mostra i cofanetti come schede</span>
+                </label>
+              )}
             </div>
           </div>
+
         </div>
       </section>
       )}
