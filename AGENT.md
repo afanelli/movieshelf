@@ -735,6 +735,9 @@ The script:
 - Transfers the Compose file, but not environment files or secrets.
 - Loads the image with `docker load`.
 - Restarts the `web` service with `docker compose up -d --no-deps web`.
+- Removes the local `movieshelf-web.tar` in `finally`, on success or failure, in both deployment modes.
+
+The standard `npm run deploy` does not modify the Raspberry Pi database. To explicitly replace it with a custom-format dump of the local Compose database, run `npm run deploy -- --with-db`. This exports and verifies the local dump, waits for PostgreSQL to become healthy, stops `web`, and creates a timestamped Raspberry Pi backup. The backup must be non-empty and readable as a custom-format archive before the database is changed. If stopping `web` or creating/verifying the backup fails, the script attempts to start `web` with the unchanged database. It then recreates the database, restores the local dump, compares the row counts of `Movie`, `PhysicalEdition`, `Collection` and `OmdbTitle`, and starts `web`. If recreation, restore or verification fails, it attempts to restore the Raspberry Pi backup; after a successful rollback it restarts `web`. If rollback fails, the verified backup is retained and `web` stays stopped for recovery. Local database dump files and remote transfer files are temporary; the final Raspberry Pi backup is retained.
 
 Configure `.env.deploy` from `.env.deploy.example` with:
 - `DEPLOY_HOST`
@@ -804,3 +807,147 @@ When working on MovieShelf, follow these rules:
 No specific next feature has been selected. The remaining implementation tasks and proposed future features are listed in section 8. Items under “Possible future features” are ideas only and are not implemented.
 
 The goal is to evolve MovieShelf as a practical personal catalogue, keeping the existing data and relationships intact.
+
+# MovieShelf – Estensione dello script di deploy con aggiornamento database opzionale
+
+## Contesto
+
+Il progetto MovieShelf utilizza:
+- Next.js 16.2.12
+- Prisma 7.9.1
+- PostgreSQL 17 tramite Docker Compose
+- Raspberry Pi 3 Model B+ come ambiente di produzione
+- Deploy da Mac verso Raspberry Pi tramite Docker Buildx, SCP e SSH.
+
+Il deploy è attualmente gestito da `scripts/deploy.ts` e configurato nel `package.json` principale:
+
+```json
+"deploy": "node --env-file=.env.deploy --import tsx scripts/deploy.ts"
+```
+
+La configurazione SSH è contenuta in `.env.deploy` (escluso da Git):
+```env
+DEPLOY_HOST=kuco@movieshelf
+DEPLOY_REMOTE_DIR=/home/kuco/movieshelf
+```
+
+## Obiettivo
+
+Estendere `scripts/deploy.ts` introducendo un'opzione facoltativa `--with-db`, per automatizzare anche l'esportazione del database locale e il suo ripristino sul Raspberry.
+
+Devono essere disponibili due modalità:
+
+### 1. Deploy normale
+
+Comando:
+
+```bash
+npm run deploy
+```
+
+Comportamento invariato:
+1. Build dell'immagine Docker per `linux/arm64`.
+2. Export dell'immagine in `movieshelf-web.tar`.
+3. Trasferimento dell'immagine sul Raspberry tramite SCP.
+4. Trasferimento di `docker-compose.yml`.
+5. Caricamento dell'immagine sul Raspberry.
+6. Aggiornamento del container web tramite `docker compose up -d --no-deps web`.
+7. Rimozione del file temporaneo locale `movieshelf-web.tar` nel blocco `finally`, anche in caso di errore.
+
+Il database del Raspberry non deve essere modificato.
+
+### 2. Deploy con aggiornamento database
+
+Comando:
+
+```bash
+npm run deploy -- --with-db
+```
+
+Oltre alle operazioni del deploy normale, eseguire:
+
+1. Acquisire i conteggi locali delle tabelle principali ed esportare il database PostgreSQL del Mac in formato custom:
+   ```bash
+   docker compose exec -T postgres pg_dump \
+     -U movieshelf -d movieshelf -Fc
+   ```
+   Salvare il dump in un file temporaneo locale.
+
+2. Verificare che il dump sia stato creato correttamente e non sia vuoto.
+
+3. Trasferire il dump sul Raspberry tramite SCP.
+
+4. Attendere che PostgreSQL sul Raspberry sia healthy, quindi fermare il container web:
+   ```bash
+   docker compose stop web
+   ```
+   Se l'arresto fallisce, interrompere il deploy e tentare di avviare/verificare `web`. Il database non è ancora stato modificato.
+
+5. Creare un backup temporaneo del database Raspberry con `pg_dump -Fc`. Verificare che il comando riesca, che il file non sia vuoto e che `pg_restore --list` riesca a leggerlo. Solo dopo questi controlli conservarlo con un nome timestamp univoco:
+   `movieshelf-before-restore-2026-12-02T12-30-00-000Z.dump`
+
+   Se la creazione o la verifica del backup fallisce, non modificare il database e tentare di riavviare `web` con il database originale.
+
+6. Ricreare il database remoto:
+   ```sql
+   DROP DATABASE IF EXISTS movieshelf WITH (FORCE);
+   CREATE DATABASE movieshelf OWNER movieshelf;
+   ```
+   Se la ricreazione fallisce, tentare il rollback dal backup.
+
+7. Ripristinare il dump del Mac:
+   ```bash
+   docker exec -i movieshelf-postgres pg_restore \
+     -U movieshelf \
+     -d movieshelf \
+     --no-owner \
+     --no-acl
+   ```
+   Se il ripristino fallisce, ricreare il database e ripristinare il backup Raspberry.
+
+8. Verificare che i conteggi delle tabelle `Movie`, `PhysicalEdition`, `Collection` e `OmdbTitle` corrispondano a quelli acquisiti dal database locale. Se la verifica fallisce, tentare il rollback dal backup Raspberry.
+
+9. Riavviare il container web:
+   ```bash
+   docker compose up -d --no-deps web
+   ```
+
+10. Pulire i file temporanei locali e remoti. Rimuovere sempre il file locale `movieshelf-web.tar`; rimuovere dump locale, directory temporanea e file remoti di trasferimento nella modalità `--with-db`. Conservare il backup timestamp del database Raspberry.
+
+## Requisiti di sicurezza e affidabilità
+
+- Il deploy normale non deve mai modificare il database.
+- Se l'export locale fallisce, interrompere il deploy prima di qualsiasi modifica remota.
+- Non eliminare il database Raspberry prima di aver completato e verificato il backup.
+- Il backup Raspberry verificato deve essere conservato e non sovrascritto dai deploy successivi, anche in caso di errore o rollback fallito.
+- Se la ricreazione, il ripristino o la verifica falliscono, tentare il rollback dal backup; se riesce, riavviare web con il database precedente.
+- Se il rollback fallisce, conservare il backup verificato, segnalare chiaramente l'errore e lasciare web fermo per evitare di avviarlo su un database incompleto.
+- Usare `set -e` e `ON_ERROR_STOP=1` per intercettare gli errori dei comandi remoti.
+- Eliminare sempre il file locale `movieshelf-web.tar` nel `finally`; eliminare dump locale e directory temporanea solo nella modalità `--with-db`.
+- Gestire correttamente la pulizia dei file temporanei locali e remoti anche in caso di errore, senza rimuovere il backup Raspberry verificato.
+- Non inserire credenziali o indirizzi direttamente nello script: utilizzare `.env.deploy`.
+- Non modificare la configurazione Docker, Prisma o lo schema del database se non strettamente necessario.
+- Non introdurre dipendenze aggiuntive senza necessità.
+
+## Controlli eseguiti dallo script
+
+Prima del ripristino lo script verifica che PostgreSQL sia healthy e che il backup remoto sia presente, non vuoto e leggibile da `pg_restore --list`. Dopo il ripristino confronta i conteggi delle quattro tabelle principali. In caso di errore nella ricreazione, nel ripristino o nella verifica tenta il rollback; avvia `web` dopo il deploy riuscito o dopo un rollback riuscito.
+
+## Verifiche finali
+
+Dopo un deploy con `--with-db`, verificare:
+- container PostgreSQL healthy;
+- container web running;
+- tabelle `Movie`, `PhysicalEdition`, `Collection` e `OmdbTitle` presenti;
+- dati coerenti con il database locale.
+
+Il deploy deve mantenere la compatibilità con il comando attuale `npm run deploy`.
+
+## File da modificare
+
+Principalmente:
+- `scripts/deploy.ts`
+
+Il `package.json` dovrebbe rimanere invariato, se lo script `deploy` è già configurato come sopra.
+
+Non modificare altri file senza una motivazione tecnica.
