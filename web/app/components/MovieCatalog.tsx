@@ -39,6 +39,7 @@ type CollectionSummary = {
 type CollectionRecord = Pick<CollectionSummary, "id" | "name" | "coverUrl">;
 
 const CATALOG_STATE_KEY = "movieshelf-catalog-state";
+const CATALOG_STATE_VERSION = 2;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -53,6 +54,7 @@ function readCatalogState(): SavedCatalogState | null {
     if (
       !isRecord(value) ||
       (value.view !== "grid" && value.view !== "list" && value.view !== "shelf") ||
+      (value.version !== undefined && value.version !== CATALOG_STATE_VERSION) ||
       (value.displayMode !== "all" && value.displayMode !== "collections") ||
       typeof value.showCollectionCards !== "boolean" ||
       typeof value.mediaType !== "string" ||
@@ -71,7 +73,10 @@ function readCatalogState(): SavedCatalogState | null {
     }
 
     return {
-      view: value.view,
+      view:
+        value.version === CATALOG_STATE_VERSION || value.view !== "grid"
+          ? value.view
+          : "shelf",
       displayMode: value.displayMode,
       showCollectionCards: value.showCollectionCards,
       mediaType: value.mediaType,
@@ -93,7 +98,7 @@ function saveCatalogState(state: CatalogViewState, scrollY: number) {
   try {
     window.sessionStorage.setItem(
       CATALOG_STATE_KEY,
-      JSON.stringify({ ...state, scrollY })
+      JSON.stringify({ ...state, version: CATALOG_STATE_VERSION, scrollY })
     );
   } catch (error) {
     console.error("Could not save the catalogue state.", error);
@@ -275,7 +280,7 @@ export default function MovieCatalog({
   movies: Movie[];
   collections: CollectionRecord[];
 }) {
-  const [view, setView] = useState<CatalogViewState["view"]>("grid");
+  const [view, setView] = useState<CatalogViewState["view"]>("shelf");
   const [displayMode, setDisplayMode] = useState<"all" | "collections">("all");
   const [showCollectionCards, setShowCollectionCards] = useState(true);
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
