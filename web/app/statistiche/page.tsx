@@ -3,24 +3,36 @@ import { prisma } from "@/lib/prisma";
 export const dynamic = "force-dynamic";
 
 type DistributionItem = { label: string; count: number };
+type MetricTone = "blue" | "violet" | "emerald" | "amber" | "rose";
+
+const metricTones: Record<MetricTone, { card: string; label: string; value: string }> = {
+  blue: { card: "border-sky-900/70 bg-gradient-to-br from-sky-950/80 to-slate-900", label: "text-sky-300", value: "text-sky-100" },
+  violet: { card: "border-violet-900/70 bg-gradient-to-br from-violet-950/80 to-slate-900", label: "text-violet-300", value: "text-violet-100" },
+  emerald: { card: "border-emerald-900/70 bg-gradient-to-br from-emerald-950/75 to-slate-900", label: "text-emerald-300", value: "text-emerald-100" },
+  amber: { card: "border-amber-900/70 bg-gradient-to-br from-amber-950/75 to-slate-900", label: "text-amber-300", value: "text-amber-100" },
+  rose: { card: "border-rose-900/70 bg-gradient-to-br from-rose-950/75 to-slate-900", label: "text-rose-300", value: "text-rose-100" },
+};
 
 function MetricCard({
   label,
   value,
   detail,
   suffix,
+  tone,
 }: {
   label: string;
   value: number;
   detail?: string;
   suffix?: string;
+  tone: MetricTone;
 }) {
+  const colors = metricTones[tone];
   return (
-    <article className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-sm sm:p-5">
-      <p className="text-sm font-medium text-slate-400">{label}</p>
-      <p className="mt-2 text-3xl font-bold tabular-nums text-white">
+    <article className={`rounded-2xl border ${colors.card} p-4 shadow-sm sm:p-5`}>
+      <p className={`text-sm font-semibold ${colors.label}`}>{label}</p>
+      <p className={`mt-2 text-3xl font-bold tabular-nums ${colors.value}`}>
         {value.toLocaleString("it-IT")}
-        {suffix && <span className="ml-1 text-base font-medium text-slate-400">{suffix}</span>}
+        {suffix && <span className="ml-1 text-base font-medium opacity-70">{suffix}</span>}
       </p>
       {detail && <p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p>}
     </article>
@@ -391,15 +403,16 @@ export default async function StatisticsPage() {
       </header>
 
       <section aria-label="Riepilogo collezione" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <MetricCard label="Film" value={films.length} />
-        <MetricCard label="Serie TV" value={series.length} />
-        <MetricCard label="Edizioni fisiche" value={editions.length} detail="Elementi registrati nel catalogo" />
-        <MetricCard label="Collection" value={collectionsCount} />
+        <MetricCard label="Film" value={films.length} tone="blue" />
+        <MetricCard label="Serie TV" value={series.length} tone="violet" />
+        <MetricCard label="Edizioni fisiche" value={editions.length} detail="Elementi registrati nel catalogo" tone="emerald" />
+        <MetricCard label="Collection" value={collectionsCount} tone="amber" />
         <MetricCard
           label="Durata dei film"
           value={totalFilmMinutes}
           suffix="min"
           detail={`${Math.floor(totalFilmMinutes / 60)} h ${totalFilmMinutes % 60} min · serie TV escluse`}
+          tone="rose"
         />
       </section>
 
