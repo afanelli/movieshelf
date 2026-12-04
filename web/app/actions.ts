@@ -79,6 +79,8 @@ export async function saveMovie(formData: FormData) {
   const format = String(formData.get("format") ?? "");
   const yearValue = String(formData.get("year") ?? "").trim();
   const director = String(formData.get("director") ?? "").trim();
+  const imdbIdValue = String(formData.get("imdbId") ?? "").trim();
+  const imdbId = imdbIdValue ? imdbIdValue.toLowerCase() : null;
   const barcode = String(formData.get("barcode") ?? "").trim();
   const seasonNumber = String(formData.get("seasonNumber") ?? "").trim();
   const collectionId = String(formData.get("collectionId") ?? "").trim();
@@ -90,6 +92,9 @@ export async function saveMovie(formData: FormData) {
   }
   if (!formats.includes(format as (typeof formats)[number])) {
     return { kind: "error" as const, message: "Seleziona un formato valido." };
+  }
+  if (imdbId && !/^tt\d+$/i.test(imdbIdValue)) {
+    return { kind: "error" as const, message: "Inserisci un IMDb ID valido, ad esempio tt0133093." };
   }
 
   const year = yearValue ? Number(yearValue) : null;
@@ -153,6 +158,12 @@ export async function saveMovie(formData: FormData) {
           };
         }
         reusedMovie = true;
+        if (imdbId) {
+          await transaction.movie.update({
+            where: { id: selectedMovie.id },
+            data: { imdbId },
+          });
+        }
       } else if (matchingMovies.length > 0) {
         return { kind: "duplicates" as const, matches: matchingMovies };
       } else {
@@ -162,6 +173,7 @@ export async function saveMovie(formData: FormData) {
             mediaType: mediaType as (typeof mediaTypes)[number],
             year,
             director: director || null,
+            imdbId,
           },
           select: { id: true },
         });
@@ -213,12 +225,17 @@ export async function updateMovie(formData: FormData) {
   const mediaType = String(formData.get("mediaType") ?? "");
   const yearValue = String(formData.get("year") ?? "").trim();
   const director = String(formData.get("director") ?? "").trim();
+  const imdbIdValue = String(formData.get("imdbId") ?? "").trim();
+  const imdbId = imdbIdValue ? imdbIdValue.toLowerCase() : null;
   const editionIds = formData.getAll("editionId").map((value) => String(value));
 
   if (!movieId) return { kind: "error" as const, message: "Film non valido." };
   if (!title) return { kind: "error" as const, message: "Inserisci il titolo." };
   if (!mediaTypes.includes(mediaType as (typeof mediaTypes)[number])) {
     return { kind: "error" as const, message: "Seleziona un tipo di media valido." };
+  }
+  if (imdbId && !/^tt\d+$/i.test(imdbIdValue)) {
+    return { kind: "error" as const, message: "Inserisci un IMDb ID valido, ad esempio tt0133093." };
   }
 
   const year = yearValue ? Number(yearValue) : null;
@@ -256,14 +273,20 @@ export async function updateMovie(formData: FormData) {
         const seasonNumber = String(formData.get(`edition.${editionId}.seasonNumber`) ?? "").trim();
         const editionType = String(formData.get(`edition.${editionId}.editionType`) ?? "");
         const editionTitle = String(formData.get(`edition.${editionId}.editionTitle`) ?? "").trim();
-        const quantityValue = String(formData.get(`edition.${editionId}.quantity`) ?? "1").trim();
-        const quantity = Number(quantityValue);
+        const collectionIdValue = formData.get(`edition.${editionId}.collectionId`);
+        const collectionId = collectionIdValue === null
+          ? undefined
+          : String(collectionIdValue).trim();
+        const quantityValue = formData.get(`edition.${editionId}.quantity`);
+        const quantity = quantityValue === null
+          ? undefined
+          : Number(String(quantityValue).trim());
         const isBoxSet = formData.get(`edition.${editionId}.isBoxSet`) === "on";
 
         if (!formats.includes(format as (typeof formats)[number])) {
           return { kind: "error" as const, message: "Formato edizione non valido." };
         }
-        if (!Number.isInteger(quantity) || quantity < 1) {
+        if (quantity !== undefined && (!Number.isInteger(quantity) || quantity < 1)) {
           return { kind: "error" as const, message: "La quantità deve essere almeno 1." };
         }
         if (![
@@ -283,6 +306,16 @@ export async function updateMovie(formData: FormData) {
         });
         if (!edition) {
           return { kind: "error" as const, message: "Una delle edizioni non appartiene a questo film." };
+        }
+
+        if (collectionId) {
+          const collection = await transaction.collection.findUnique({
+            where: { id: collectionId },
+            select: { id: true },
+          });
+          if (!collection) {
+            return { kind: "error" as const, message: "Il cofanetto selezionato non esiste più." };
+          }
         }
 
         if (barcode) {
@@ -313,7 +346,8 @@ export async function updateMovie(formData: FormData) {
             seasonNumber: mediaType === "TV_SERIES" && seasonNumber ? seasonNumber : null,
             editionType: editionType as "STANDARD" | "STEELBOOK" | "COLLECTOR" | "DIGIBOOK" | "LIMITED" | "OTHER",
             editionTitle: editionTitle || null,
-            quantity,
+            ...(quantity !== undefined ? { quantity } : {}),
+            ...(collectionId !== undefined ? { collectionId: collectionId || null } : {}),
             isBoxSet,
             coverUrl: savedCover.coverUrl,
           },
@@ -327,6 +361,7 @@ export async function updateMovie(formData: FormData) {
           mediaType: mediaType as (typeof mediaTypes)[number],
           year,
           director: director || null,
+          imdbId,
         },
       });
 
@@ -350,7 +385,7 @@ export async function updateMovie(formData: FormData) {
   }
 }
 
-export async function loadMovieOmdbPoster(movieId: string) {
+export async function loadMovieOmdbDetails(movieId: string) {
   const validMovieId = movieId.trim();
   if (!validMovieId) {
     return { kind: "error" as const, message: "Film non valido." };
@@ -372,7 +407,7 @@ export async function loadMovieOmdbPoster(movieId: string) {
     return { kind: "error" as const, message: result.message };
   }
 
-  return { kind: "success" as const, poster: result.details.poster };
+  return { kind: "success" as const, details: result.details };
 }
 
 export async function setMovieWatched(movieId: string, watched: boolean) {

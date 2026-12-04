@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import Image from "next/image";
 import AddCatalogItem from "./AddCatalogItem";
 import EditMovieForm, { type EditableMovie } from "./EditMovieForm";
@@ -32,7 +31,7 @@ type CatalogViewState = {
   mediaType: string;
   search: string;
   format: string;
-  genre: string;
+  genre: string[];
   director: string;
   country: string;
   watchedFilter: WatchedFilter;
@@ -76,7 +75,9 @@ function readCatalogState(): SavedCatalogState | null {
       typeof value.mediaType !== "string" ||
       typeof value.search !== "string" ||
       typeof value.format !== "string" ||
-      (value.genre !== undefined && typeof value.genre !== "string") ||
+      (value.genre !== undefined &&
+        typeof value.genre !== "string" &&
+        (!Array.isArray(value.genre) || !value.genre.every((item) => typeof item === "string"))) ||
       (value.director !== undefined && typeof value.director !== "string") ||
       (value.country !== undefined && typeof value.country !== "string") ||
       (value.watchedFilter !== undefined && !isWatchedFilter(value.watchedFilter)) ||
@@ -102,7 +103,14 @@ function readCatalogState(): SavedCatalogState | null {
       mediaType: value.mediaType,
       search: value.search,
       format: value.format,
-      genre: typeof value.genre === "string" ? value.genre : "ALL",
+      genre:
+        typeof value.genre === "string"
+          ? value.genre === "ALL"
+            ? []
+            : [value.genre]
+          : Array.isArray(value.genre)
+            ? value.genre as string[]
+            : [],
       director:
         typeof value.director === "string" && value.director !== "ALL"
           ? value.director
@@ -130,32 +138,6 @@ function saveCatalogState(state: CatalogViewState, scrollY: number) {
   } catch (error) {
     console.error("Could not save the catalogue state.", error);
   }
-}
-
-function MovieDetailsLink({ movieId, title }: { movieId: string; title: string }) {
-  return (
-    <Link
-      href={`/movies/${movieId}`}
-      className="absolute right-11 top-2 z-10 rounded-full border border-slate-600/70 bg-slate-950/75 p-2 text-slate-300 opacity-80 transition hover:bg-slate-800 hover:text-white hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
-      aria-label={`Dettagli IMDb di ${title}`}
-      title={`Dettagli IMDb di ${title}`}
-    >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="h-4 w-4"
-      >
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 11v5" />
-        <path d="M12 8h.01" />
-      </svg>
-    </Link>
-  );
 }
 
 function buildCollections(
@@ -344,6 +326,7 @@ export default function MovieCatalog({
   const [displayMode, setDisplayMode] = useState<"all" | "collections">("all");
   const [showCollectionCards, setShowCollectionCards] = useState(false);
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
+  const [selectedCollectionDialogZIndex, setSelectedCollectionDialogZIndex] = useState(50);
   const [collectionAddRequest, setCollectionAddRequest] = useState<{
     requestId: number;
     collection: CollectionRecord;
@@ -351,7 +334,9 @@ export default function MovieCatalog({
   const [mediaType, setMediaType] = useState("ALL");
   const [search, setSearch] = useState("");
   const [format, setFormat] = useState("ALL");
-  const [genre, setGenre] = useState("ALL");
+  const [genre, setGenre] = useState<string[]>([]);
+  const [genreDropdownOpen, setGenreDropdownOpen] = useState(false);
+  const genreFilterRef = useRef<HTMLDivElement>(null);
   const [director, setDirector] = useState("");
   const [directorSuggestionsOpen, setDirectorSuggestionsOpen] = useState(false);
   const [activeDirectorSuggestion, setActiveDirectorSuggestion] = useState(-1);
@@ -360,6 +345,26 @@ export default function MovieCatalog({
   const [sort, setSort] = useState("TITLE_ASC");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [hasRestoredState, setHasRestoredState] = useState(false);
+
+  useEffect(() => {
+    if (!genreDropdownOpen) return;
+
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!genreFilterRef.current?.contains(event.target as Node)) {
+        setGenreDropdownOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setGenreDropdownOpen(false);
+    };
+
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [genreDropdownOpen]);
 
   const catalogViewStateRef = useRef<CatalogViewState>({
     view,
@@ -497,6 +502,8 @@ export default function MovieCatalog({
     () => collectMetadataValues(movies.map((movie) => movie.omdbGenre)),
     [movies]
   );
+  const selectedGenres = availableGenres.filter((value) => genre.includes(value));
+  const unselectedGenres = availableGenres.filter((value) => !genre.includes(value));
   const availableDirectors = useMemo(
     () =>
       collectMetadataValues(
@@ -531,7 +538,7 @@ export default function MovieCatalog({
           })
           .filter(
             (movie) =>
-              genre === "ALL" || matchesMetadataValue(movie.omdbGenre, genre)
+              genre.every((selectedGenre) => matchesMetadataValue(movie.omdbGenre, selectedGenre))
           )
           .filter(
             (movie) =>
@@ -589,7 +596,7 @@ export default function MovieCatalog({
       const hasActiveMovieFilters =
         mediaType !== "ALL" ||
         format !== "ALL" ||
-        genre !== "ALL" ||
+        genre.length > 0 ||
         Boolean(director.trim()) ||
         country !== "ALL" ||
         watchedFilter !== "ALL";
@@ -664,7 +671,7 @@ export default function MovieCatalog({
         ? allCollections.length + allStandaloneMovieEntryCount
         : allMovieEntryCount;
 
-  const openCollection = (collectionId: string) => {
+  const openCollection = (collectionId: string, dialogZIndex = 50) => {
     const collection = allCollections.find((item) => item.id === collectionId);
     if (!collection) {
       console.error(`Collection ${collectionId} was not found in the catalogue.`);
@@ -672,40 +679,21 @@ export default function MovieCatalog({
     }
 
     setSelectedCollectionId(collection.id);
+    setSelectedCollectionDialogZIndex(dialogZIndex);
   };
 
-  const renderCollectionLink = (collection: NonNullable<MovieEdition["collection"]>) => (
-    <button
-      type="button"
-      onClick={() => openCollection(collection.id)}
-      aria-label={`Apri il cofanetto ${collection.name}`}
-      className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded border border-slate-300 bg-slate-100 px-2 py-1 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
-    >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="h-3.5 w-3.5 shrink-0"
-      >
-        <path d="m12 3 8 4-8 4-8-4 8-4Z" />
-        <path d="m4 12 8 4 8-4" />
-        <path d="m4 17 8 4 8-4" />
-      </svg>
-      <span className="min-w-0">Cofanetto</span>
-    </button>
-  );
-
-  const renderShelfCollectionLink = (collection: NonNullable<MovieEdition["collection"]>) => (
+  const renderCollectionLink = (
+    collection: NonNullable<MovieEdition["collection"]>,
+    belowDetailsButton = false
+  ) => (
     <button
       type="button"
       onClick={() => openCollection(collection.id)}
       aria-label={`Apri il cofanetto ${collection.name}`}
       title={`Apri il cofanetto ${collection.name}`}
-      className="absolute bottom-1 left-1 z-10 rounded-full border border-slate-600/70 bg-slate-950/85 p-1.5 text-slate-200 transition hover:bg-slate-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+      className={`absolute right-2 z-10 rounded-full border border-slate-600/70 bg-slate-950/85 p-2 text-slate-200 transition hover:bg-slate-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
+        belowDetailsButton ? "top-12" : "top-1"
+      }`}
     >
       <svg
         aria-hidden="true"
@@ -715,11 +703,12 @@ export default function MovieCatalog({
         strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className="h-3.5 w-3.5"
+        className="h-4 w-4"
       >
-        <path d="m12 3 8 4-8 4-8-4 8-4Z" />
-        <path d="m4 12 8 4 8-4" />
-        <path d="m4 17 8 4 8-4" />
+        <path d="m4 8 8 4.5L20 8" />
+        <path d="M4 8v9l8 4 8-4V8" />
+        <path d="M12 12.5V21" />
+        <path d="m4 8 1.5-4L12 8l6.5-4L20 8" />
       </svg>
     </button>
   );
@@ -849,15 +838,19 @@ export default function MovieCatalog({
               <div className="mt-2 text-xs text-slate-600">
                 <p>{edition.format}{edition.editionTitle ? ` · ${edition.editionTitle}` : ""}</p>
                 <p>Barcode: {edition.barcode ?? "Non disponibile"}</p>
-                {edition.collection && renderCollectionLink(edition.collection)}
+                {edition.collection && renderCollectionLink(edition.collection, true)}
               </div>
             ) : (
               <p className="mt-2 text-xs text-slate-500">Nessuna edizione fisica</p>
             )}
           </div>
         </div>
-        <MovieDetailsLink movieId={movie.id} title={movie.title} />
-        <EditMovieForm movie={movie} instanceId={edition?.id ?? movie.id} />
+        <EditMovieForm
+          movie={movie}
+          instanceId={edition?.id ?? movie.id}
+          onOpenCollection={openCollection}
+          availableCollections={collections}
+        />
       </div>
     );
   };
@@ -867,39 +860,43 @@ export default function MovieCatalog({
 
     return (
       <div key={edition?.id ?? movie.id} className="group relative w-full min-w-0">
-        <Link
-          href={`/movies/${movie.id}`}
-          aria-label={`Apri i dettagli di ${movie.title}`}
-          className="block rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
-        >
-          {cover ? (
-            <Image
-              src={cover}
-              alt={movie.title}
-              width={96}
-              height={144}
-              unoptimized
-              className="aspect-[2/3] w-full rounded object-cover shadow-sm transition group-hover:shadow-md"
-            />
-          ) : (
-            <div className="flex aspect-[2/3] w-full items-center justify-center rounded bg-slate-800 text-center text-[10px] text-slate-400">
-              No cover
-            </div>
-          )}
-          <span
-            title={movie.title}
-            className="mt-1 h-8 overflow-hidden text-center text-xs leading-4 text-slate-100"
-            style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 }}
-          >
-            {movie.title}
-          </span>
-        </Link>
         <EditMovieForm
           movie={movie}
           instanceId={edition?.id ?? movie.id}
-          triggerClassName="absolute right-1 top-1 z-10 rounded-full border border-slate-600/70 bg-slate-950/85 p-1 text-slate-200 transition hover:bg-slate-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 [&_svg]:h-3 [&_svg]:w-3"
+          onOpenCollection={openCollection}
+          availableCollections={collections}
+          trigger={(onOpen) => (
+            <button
+              type="button"
+              onClick={onOpen}
+              aria-label={`Apri i dettagli di ${movie.title}`}
+              className="block w-full rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+            >
+              {cover ? (
+                <Image
+                  src={cover}
+                  alt={movie.title}
+                  width={96}
+                  height={144}
+                  unoptimized
+                  className="aspect-[2/3] w-full rounded object-cover shadow-sm transition group-hover:shadow-md"
+                />
+              ) : (
+                <span className="flex aspect-[2/3] w-full items-center justify-center rounded bg-slate-800 text-center text-[10px] text-slate-400">
+                  No cover
+                </span>
+              )}
+              <span
+                title={movie.title}
+                className="mt-1 block h-8 overflow-hidden text-center text-xs leading-4 text-slate-100"
+                style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 }}
+              >
+                {movie.title}
+              </span>
+            </button>
+          )}
         />
-        {edition?.collection && renderShelfCollectionLink(edition.collection)}
+        {edition?.collection && renderCollectionLink(edition.collection)}
       </div>
     );
   };
@@ -932,14 +929,18 @@ export default function MovieCatalog({
             <div className="mt-2 text-sm text-slate-600">
               <p>{edition.format}{edition.editionTitle ? ` · ${edition.editionTitle}` : ""}</p>
               <p>Barcode: {edition.barcode ?? "Non disponibile"}</p>
-              {edition.collection && renderCollectionLink(edition.collection)}
+              {edition.collection && renderCollectionLink(edition.collection, true)}
             </div>
           ) : (
             <p className="mt-2 text-sm text-slate-500">Nessuna edizione fisica</p>
           )}
-          <EditMovieForm movie={movie} instanceId={edition?.id ?? movie.id} />
+          <EditMovieForm
+            movie={movie}
+            instanceId={edition?.id ?? movie.id}
+            onOpenCollection={openCollection}
+            availableCollections={collections}
+          />
         </div>
-        <MovieDetailsLink movieId={movie.id} title={movie.title} />
       </div>
     );
   };
@@ -979,7 +980,7 @@ export default function MovieCatalog({
               setSearch("");
               setMediaType("ALL");
               setFormat("ALL");
-              setGenre("ALL");
+              setGenre([]);
               setDirector("");
               setCountry("ALL");
               setWatchedFilter("ALL");
@@ -1185,22 +1186,99 @@ export default function MovieCatalog({
             </select>
           </label>
 
-          <label className="block min-w-0" htmlFor="catalog-genre">
+          <div className="min-w-0" ref={genreFilterRef}>
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
               Genere
             </span>
-            <select
-              id="catalog-genre"
-              value={genre}
-              onChange={(e) => setGenre(e.target.value)}
-              className="h-11 w-full rounded-xl border border-slate-700 bg-slate-800 px-3 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-4 focus:ring-sky-500/20"
-            >
-              <option value="ALL">Tutti i generi</option>
-              {availableGenres.map((value) => (
-                <option key={value} value={value}>{value}</option>
-              ))}
-            </select>
-          </label>
+            <div className="relative">
+              <div className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-2 py-1 transition focus-within:border-sky-500 focus-within:ring-4 focus-within:ring-sky-500/20">
+                {genre.length === 0 ? (
+                  <span className="px-1 text-sm text-slate-400">Tutti i generi</span>
+                ) : genre.map((value) => (
+                  <span
+                    key={value}
+                    className="inline-flex items-center gap-1 rounded-lg bg-sky-900 px-2 py-1 text-sm text-sky-100"
+                  >
+                    {value}
+                    <button
+                      type="button"
+                      aria-label={`Rimuovi genere ${value}`}
+                      onClick={() => setGenre((selected) => selected.filter((item) => item !== value))}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-sky-100 transition hover:bg-sky-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  aria-label="Apri selezione generi"
+                  aria-expanded={genreDropdownOpen}
+                  onClick={() => setGenreDropdownOpen((open) => !open)}
+                  className="flex min-h-8 min-w-8 flex-1 items-center justify-end rounded-lg px-1 text-slate-400 outline-none transition hover:text-slate-100 focus-visible:ring-2 focus-visible:ring-sky-500"
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={`h-4 w-4 transition-transform ${genreDropdownOpen ? "rotate-180" : ""}`}
+                  >
+                    <path d="m5 7.5 5 5 5-5" />
+                  </svg>
+                </button>
+              </div>
+
+              {genreDropdownOpen && (
+                <div
+                  role="group"
+                  aria-label="Generi disponibili"
+                  className="absolute left-0 right-0 z-30 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-slate-700 bg-slate-800 py-1 shadow-xl"
+                >
+                  {availableGenres.length === 0 ? (
+                    <p className="px-3 py-2 text-sm text-slate-400">Nessun genere disponibile</p>
+                  ) : (
+                    <>
+                      {selectedGenres.map((value) => (
+                        <label
+                          key={value}
+                          className="flex min-h-10 cursor-pointer items-center gap-2.5 bg-slate-700/70 px-3 py-2 text-sm text-slate-100 hover:bg-slate-700"
+                        >
+                          <input
+                            type="checkbox"
+                            checked
+                            onChange={() => setGenre((selected) => selected.filter((item) => item !== value))}
+                            className="h-4 w-4 accent-sky-500"
+                          />
+                          <span>{value}</span>
+                        </label>
+                      ))}
+                      {selectedGenres.length > 0 && unselectedGenres.length > 0 && (
+                        <div className="my-1 border-t border-slate-700" />
+                      )}
+                      {unselectedGenres.map((value) => (
+                        <label
+                          key={value}
+                          className="flex min-h-10 cursor-pointer items-center gap-2.5 px-3 py-2 text-sm text-slate-100 hover:bg-slate-700"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={false}
+                            onChange={() => setGenre((selected) => [...selected, value])}
+                            className="h-4 w-4 accent-sky-500"
+                          />
+                          <span>{value}</span>
+                        </label>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
 
           <div className="block min-w-0">
             <label
@@ -1446,7 +1524,7 @@ export default function MovieCatalog({
           )}
 
           {selectedCollection && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4">
+            <div style={{ zIndex: selectedCollectionDialogZIndex }} className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4">
               <div className="my-auto max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl">
                 <div className="mb-5 flex items-start gap-4">
                   {selectedCollection.coverUrl ? (
@@ -1507,8 +1585,12 @@ export default function MovieCatalog({
                           })()}
                           <p className="text-sm text-slate-300">{movie.year}</p>
                           <p className="text-sm text-slate-300">{movie.director}</p>
-                          <MovieDetailsLink movieId={movie.id} title={movie.title} />
-                          <EditMovieForm movie={movie} />
+                          <EditMovieForm
+                            movie={movie}
+                            onOpenCollection={openCollection}
+                            availableCollections={collections}
+                            dialogZIndex={selectedCollectionDialogZIndex + 10}
+                          />
                         </div>
                       </div>
                     );

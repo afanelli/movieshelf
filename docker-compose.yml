@@ -37,5 +37,12 @@ services:
     ports:
       - "3000:3000"
 
+    volumes:
+      - type: bind
+        source: /home/kuco/movieshelf/covers
+        target: /app/web/public/covers
+        bind:
+          create_host_path: false
+
 volumes:
   movieshelf_postgres_data:

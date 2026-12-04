@@ -1,6 +1,6 @@
 # MovieShelf – Project Context & Development Handoff
 
-> Ultimo aggiornamento: 2026-12-02
+> Ultimo aggiornamento: 2026-12-03
 >
 > Questo file descrive lo stato verificato direttamente nel repository.
 > Prima di modificare il progetto, rileggi sempre il codice reale:
@@ -30,7 +30,8 @@ The project currently uses:
 - **Database:** PostgreSQL.
 - **Database environment:** Docker Compose.
 - **Local development:** Node.js and npm.
-- **Images:** locally stored cover files served as static assets by Next.js.
+- **Images:** cover files are stored in `web/public/covers`; Next.js serves files present at startup as static assets and a Route Handler serves files added at runtime.
+- **App icons:** `web/app/icon.svg` supplies the browser-tab icon; `web/app/manifest.ts` declares the Android home-screen icons in `web/public/icon-192.png` and `web/public/icon-512.png`.
 - **Prisma adapter:** `@prisma/adapter-pg`, using `pg` and the `DATABASE_URL` environment variable.
 - **Scripts:** TypeScript scripts executed with `tsx`.
 - **Prisma configuration:** `prisma.config.ts`.
@@ -558,7 +559,7 @@ The actual implementation is in `web/app/actions.ts` as Next.js Server Actions:
 8. Create the edition transactionally.
 9. Revalidate `/` and refresh the catalogue.
 
-There is no REST API route; these operations use Server Actions.
+Catalogue mutations use Server Actions. Cover image requests also use a Route Handler fallback at `/covers/[filename]` for files added after the server starts.
 
 Current limitations:
 - `saveMovie()` creates only format, barcode, cover, season and collection association.
@@ -581,6 +582,8 @@ Remaining implementation and quality tasks:
 7. Add deletion functionality for movies, editions and collections.
 8. Add regression tests for collection, sorting and filtering edge cases.
 9. Improve movie creation with IMDb identification: allow entering an IMDb ID, fetch and cache OMDb details when one is provided, and suggest candidate IMDb IDs based on the entered movie data.
+10. Rework the edition-cover section in the edit form: show the current cover URL as read-only, provide separate inputs for a replacement URL and a local image upload, preserve the current cover when neither replacement is supplied, and expose removal as a separate action. Keep the replacement inputs mutually exclusive and stacked vertically.
+11. Add an independent backup and restore procedure for Raspberry Pi cover files; PostgreSQL dumps do not include images.
 
 ### Possible future features (not implemented)
 
@@ -589,6 +592,8 @@ Remaining implementation and quality tasks:
 - **On-demand plot translation:** let the user request an Italian translation while keeping the original plot available. The translation provider is undecided.
 - **Additional OMDb fields:** consider displaying languages, awards, box office, DVD release date, production company and official website where available.
 - **Shared physical editions:** consider a many-to-many relation between physical editions and movies so one physical item can contain multiple titles without duplicating edition records.
+- **Collection statistics:** provide configurable summaries such as movie and edition counts, format totals (DVD, Blu-ray, etc.), and breakdowns by genre, director, year and other fields, presented as charts or tables to be decided.
+- **Home library locations:** track where each physical edition is stored at home, such as room, bookcase and shelf, so it is easier to locate.
 
 ## 9. Development environment and commands
 
@@ -598,7 +603,7 @@ From the project root:
 
 ```bash
 cd /Users/alessiomariofanelli/work/movieshelf
-docker compose up -d
+docker compose up -d postgres
 ```
 
 ### Start the frontend
@@ -691,6 +696,16 @@ The Docker setup uses:
 - A separate persistent volume for database data.
 - The Next.js standalone server on port 3000.
 - A production image built with Node.js 22.
+
+#### Cover image persistence
+
+- On the Raspberry Pi, `/home/kuco/movieshelf/covers` is bind-mounted to `/app/web/public/covers`.
+- Before the first deployment with this mount, inventory and copy every existing file from the running container's `/app/web/public/covers` into the host directory, then verify file counts, total size and checksums. Do not deploy with an empty mount or remove the source files before verification.
+- Use `scripts/migrate_covers.py` for that one-time copy. It must run on the Raspberry Pi and requires Python 3, Docker CLI access to the running `movieshelf-web` container, and an existing `/home/kuco/movieshelf` parent directory. Transfer it from the project root using `scp scripts/migrate_covers.py <DEPLOY_HOST>:/tmp/migrate_covers.py`, replacing `<DEPLOY_HOST>` with the value configured in `.env.deploy`.
+- During a maintenance window with uploads paused, run `ssh <DEPLOY_HOST> python3 /tmp/migrate_covers.py --dry-run` first. Review both ordered manifests and the complete copy/skip/conflict/extra plan. Only after approving that output, run `ssh <DEPLOY_HOST> python3 /tmp/migrate_covers.py --apply`. The script never overwrites or deletes cover files, aborts on collisions or destination extras, verifies the required December 3 cover and compares the complete final manifests. It creates the destination only when needed.
+- `--apply` performs only the copy and verification; it does not deploy. Keep uploads paused and deploy immediately afterward. If uploads resume before the container is recreated, repeat the migration and verification. Never run the deploy with an unverified or empty mount.
+- The application continues writing covers to `web/public/covers`; files present at server startup are served statically, while the Route Handler serves files uploaded after startup.
+- The cover directory persists across normal deploys and `--with-db` deploys. PostgreSQL dumps do not include cover files; image backups are a separate future task.
 
 Do not commit `.env.deploy` or expose credentials.
 

@@ -462,6 +462,16 @@ export default function AddCatalogItem({
                       Regista
                       <input name="director" type="text" maxLength={200} className={fieldClassName} />
                     </label>
+                    <label className="text-sm text-slate-200 sm:col-span-2">
+                      IMDb ID
+                      <input
+                        name="imdbId"
+                        type="text"
+                        maxLength={20}
+                        placeholder="tt0133093"
+                        className={fieldClassName}
+                      />
+                    </label>
                     <label className="text-sm text-slate-200">
                       Formato *
                       <select name="format" required defaultValue="BLURAY" className={fieldClassName}>
