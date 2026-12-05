@@ -594,6 +594,27 @@ Remaining implementation and quality tasks:
 - **Shared physical editions:** consider a many-to-many relation between physical editions and movies so one physical item can contain multiple titles without duplicating edition records.
 - **Collection statistics:** provide configurable summaries such as movie and edition counts, format totals (DVD, Blu-ray, etc.), and breakdowns by genre, director, year and other fields, presented as charts or tables to be decided.
 - **Home library locations:** track where each physical edition is stored at home, such as room, bookcase and shelf, so it is easier to locate.
+- **Format-specific physical-edition cover bands:** add asynchronous top and bottom bands with logos and colors based on the physical format. See the preliminary specification below; this feature is still under consideration and is not implemented.
+
+#### Preliminary specification: format-specific cover bands
+
+- The bands are derived from the physical edition's format, not from the movie's media type.
+- Plan a distinct template for DVD, Blu-ray, 4K UHD, HD DVD and VHS. `OTHER` remains unmodified. Confirm the logo/reference artwork and the individual visual treatment for every format before implementation.
+- Choose band colors, logos and proportions together and review previews before settling the designs. Existing Blu-ray covers for `Amabili resti`, `American History X` and `1997: fuga da New York` are visual references. DVD and other formats need their own references/logos.
+- User-provided logo assets are preferred in SVG or transparent PNG. The Blu-ray mark can also be extracted from the existing reference covers if needed.
+- The catalogue's current cover size of approximately 400 × 600 pixels is sufficient; support for larger source images is not required.
+- Do not detect existing format bands in the first version. The user will select unbanded images for new editions. Automatically detecting covers that already have bands is a later improvement.
+- Run image composition asynchronously in a periodic job on the Raspberry Pi; do not make image processing part of the movie-save request. Process one image at a time to limit CPU and memory use. The polling interval and deployment mechanism remain undecided.
+- Store an internal processing status on `PhysicalEdition`; do not expose it as an editable frontend field. Planned statuses: `COMPLETED`, `WAITING`, `PROCESSING` and `FAILED`.
+- Existing editions receive `COMPLETED` as the database migration default so existing covers are not changed on release. Set selected existing editions to `WAITING` manually with a targeted SQL query, after inspecting the matching rows with `SELECT`.
+- New physical editions whose format has a configured template and whose cover is present start in `WAITING`; unsupported formats and `OTHER` remain `COMPLETED`. If a cover is added later to a supported format, enqueue it then.
+- The job moves work from `WAITING` to `PROCESSING`, then to `COMPLETED` or `FAILED`. Failed work can be retried by returning it to `WAITING`. Processing work must be recoverable if the job stops, so no row remains stuck in `PROCESSING` indefinitely.
+- Keep `coverUrl` as the unmodified original and add a separate `processedCoverUrl` for the decorated image. Display the processed image when available and otherwise display the original. Always regenerate from the original, never from an already processed image.
+- Use a unique filename for each generated image because cover responses use immutable caching. If the source cover changes, clear the processed-image reference, return a supported format to `WAITING`, and safely clean up old derivatives after updating the database.
+- Apply the status and processing to `PhysicalEdition`, including an edition marked as a box set. `Collection.coverUrl` is a separate group-level image with no physical format and remains out of scope until its behavior is defined.
+- In production, write original and processed files to `/app/web/public/covers`, bind-mounted to `/home/kuco/movieshelf/covers` on the Raspberry Pi. The existing `/covers/[filename]` Route Handler serves files added after Next.js starts. A separate worker container must share the same mount.
+- No one-time migration is needed for generated files if the job writes into the mounted directory. Continue to preserve and back up the host cover directory independently of PostgreSQL.
+- Use an image-processing library compatible with the Linux ARM64 Docker deployment; Sharp is a candidate. Verify the ARM64 production build and keep processing concurrency at one.
 
 ## 9. Development environment and commands
 

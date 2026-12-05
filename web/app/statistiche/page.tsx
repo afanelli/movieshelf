@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 
 type DistributionItem = { label: string; count: number };
 type MetricTone = "blue" | "violet" | "emerald" | "amber" | "rose";
+type MetricIconName = "film" | "series" | "edition" | "collection" | "runtime";
 
 const metricTones: Record<MetricTone, { card: string; label: string; value: string }> = {
   blue: { card: "border-sky-900/70 bg-gradient-to-br from-sky-950/80 to-slate-900", label: "text-sky-300", value: "text-sky-100" },
@@ -13,28 +14,49 @@ const metricTones: Record<MetricTone, { card: string; label: string; value: stri
   rose: { card: "border-rose-900/70 bg-gradient-to-br from-rose-950/75 to-slate-900", label: "text-rose-300", value: "text-rose-100" },
 };
 
+function MetricIcon({ name, tone }: { name: MetricIconName; tone: MetricTone }) {
+  return (
+    <span className={`flex h-12 w-12 shrink-0 items-center justify-center ${metricTones[tone].label}`}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-9 w-9">
+        {name === "film" && <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M7 3v18M17 3v18M3 8h4m-4 8h4m10-8h4m-4 8h4" /></>}
+        {name === "series" && <><rect x="3" y="7" width="18" height="13" rx="2" /><path d="m8 3 4 4 4-4M8 20v1m8-1v1" /></>}
+        {name === "edition" && <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2" /><path d="M12 3v7m9 2h-7" /></>}
+        {name === "collection" && <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5M3 16l9 5 9-5" /></>}
+        {name === "runtime" && <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>}
+      </svg>
+    </span>
+  );
+}
+
 function MetricCard({
   label,
   value,
   detail,
   suffix,
   tone,
+  icon,
 }: {
   label: string;
   value: number;
   detail?: string;
   suffix?: string;
   tone: MetricTone;
+  icon?: MetricIconName;
 }) {
   const colors = metricTones[tone];
   return (
-    <article className={`rounded-2xl border ${colors.card} p-4 shadow-sm sm:p-5`}>
-      <p className={`text-sm font-semibold ${colors.label}`}>{label}</p>
-      <p className={`mt-2 text-3xl font-bold tabular-nums ${colors.value}`}>
-        {value.toLocaleString("it-IT")}
-        {suffix && <span className="ml-1 text-base font-medium opacity-70">{suffix}</span>}
-      </p>
-      {detail && <p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p>}
+    <article className={`min-w-0 rounded-2xl border ${colors.card} p-4 shadow-sm sm:p-5`}>
+      <div className={icon ? "flex min-h-[4.5rem] items-center gap-3 sm:min-h-0 sm:flex-col sm:items-center sm:gap-2" : undefined}>
+        {icon && <MetricIcon name={icon} tone={tone} />}
+        <div className="min-w-0 sm:w-full sm:text-center">
+          <p className={`break-words text-sm font-semibold leading-5 ${colors.label}`}>{label}</p>
+          <p className={`mt-1 break-words text-2xl font-bold tabular-nums leading-tight ${colors.value} xl:text-3xl`}>
+            {value.toLocaleString("it-IT")}
+            {suffix && <span className="ml-1 text-base font-medium opacity-70">{suffix}</span>}
+          </p>
+          {detail && <p className="mt-1 break-words text-xs leading-5 text-slate-500">{detail}</p>}
+        </div>
+      </div>
     </article>
   );
 }
@@ -56,12 +78,42 @@ function HighlightsPanel({ title, items }: { title: string; items: { label: stri
   );
 }
 
+function DecadeSpotlight({ decade, count }: { decade: string | null; count: number }) {
+  return (
+    <section className="flex min-h-full flex-col justify-center rounded-2xl border border-emerald-900/70 bg-gradient-to-br from-emerald-950/70 to-slate-900 p-5 shadow-sm sm:p-6">
+      <h3 className="text-sm font-semibold text-emerald-300">Decennio più visto</h3>
+      <p className="mt-3 text-3xl font-bold tracking-tight text-white">{decade ?? "—"}</p>
+      <p className="mt-1 text-sm text-slate-400">
+        {decade ? `${count} ${count === 1 ? "film visto" : "film visti"}` : "Non ci sono anni di uscita registrati per i film visti."}
+      </p>
+    </section>
+  );
+}
+
 function parseOmdbRuntime(value: string | null | undefined) {
   if (!value) return null;
   const hoursAndMinutes = value.match(/(\d+)\s*(?:h|hr|hrs|hours?)(?:\s*(\d+)\s*min)?/i);
   if (hoursAndMinutes) return Number(hoursAndMinutes[1]) * 60 + Number(hoursAndMinutes[2] ?? 0);
   const minutes = value.match(/(\d+)\s*min/i);
   return minutes ? Number(minutes[1]) : null;
+}
+
+function decodeHtmlEntities(value: string) {
+  const namedEntities: Record<string, string> = {
+    "&amp;": "&",
+    "&apos;": "'",
+    "&quot;": '"',
+    "&lt;": "<",
+    "&gt;": ">",
+  };
+
+  return value.replace(/&(?:#x([\da-f]+)|#(\d+)|(amp|apos|quot|lt|gt));/gi, (entity, hex, decimal) => {
+    if (hex || decimal) {
+      const codePoint = Number.parseInt(hex ?? decimal, hex ? 16 : 10);
+      return codePoint > 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
+    }
+    return namedEntities[entity.toLowerCase()] ?? entity;
+  });
 }
 
 function DistributionPanel({
@@ -293,6 +345,7 @@ export default async function StatisticsPage() {
           imdbId: true,
           genre: true,
           director: true,
+          actors: true,
           country: true,
           runtime: true,
           imdbRating: true,
@@ -351,12 +404,41 @@ export default async function StatisticsPage() {
       return director ? [...new Set(director.split(",").map((item) => item.trim()).filter(Boolean))] : [];
     })
   );
+  const castMembers = topItems(
+    movies.flatMap((movie) => {
+      const cast = movie.imdbId ? omdbById.get(movie.imdbId)?.actors : null;
+      return cast
+        ? [...new Set(decodeHtmlEntities(cast).split(",").map((item) => item.trim()).filter(Boolean))]
+        : [];
+    }),
+    5
+  );
   const countries = topItems(
     movies.flatMap((movie) => {
       const country = movie.imdbId ? omdbById.get(movie.imdbId)?.country : null;
       return country ? [...new Set(country.split(",").map((item) => item.trim()).filter(Boolean))] : [];
     })
   );
+  const watchedFilms = films.filter((movie) => movie.watched);
+  const watchedGenres = topItems(
+    watchedFilms.flatMap((movie) => {
+      const genre = movie.imdbId ? omdbById.get(movie.imdbId)?.genre : null;
+      return genre ? [...new Set(genre.split(",").map((item) => item.trim()).filter(Boolean))] : [];
+    })
+  );
+  const watchedDirectors = topItems(
+    watchedFilms.flatMap((movie) => {
+      const director = movie.director?.trim() || (movie.imdbId ? omdbById.get(movie.imdbId)?.director : null);
+      return director ? [...new Set(director.split(",").map((item) => item.trim()).filter(Boolean))] : [];
+    }),
+    5
+  );
+  const watchedDecades = countDistribution(
+    watchedFilms.flatMap((movie) => movie.year
+      ? [`${Math.floor(movie.year / 10) * 10}–${Math.floor(movie.year / 10) * 10 + 9}`]
+      : [])
+  ).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "it", { numeric: true }));
+  const mostWatchedDecade = watchedDecades[0] ?? null;
 
   const datedMovies = movies
     .filter((movie): movie is (typeof movies)[number] & { year: number } => movie.year !== null)
@@ -403,16 +485,17 @@ export default async function StatisticsPage() {
       </header>
 
       <section aria-label="Riepilogo collezione" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <MetricCard label="Film" value={films.length} tone="blue" />
-        <MetricCard label="Serie TV" value={series.length} tone="violet" />
-        <MetricCard label="Edizioni fisiche" value={editions.length} detail="Elementi registrati nel catalogo" tone="emerald" />
-        <MetricCard label="Collection" value={collectionsCount} tone="amber" />
+        <MetricCard label="Film" value={films.length} tone="blue" icon="film" />
+        <MetricCard label="Serie TV" value={series.length} tone="violet" icon="series" />
+        <MetricCard label="Edizioni fisiche" value={editions.length} detail="Elementi registrati nel catalogo" tone="emerald" icon="edition" />
+        <MetricCard label="Cofanetti" value={collectionsCount} tone="amber" icon="collection" />
         <MetricCard
           label="Durata dei film"
           value={totalFilmMinutes}
           suffix="min"
           detail={`${Math.floor(totalFilmMinutes / 60)} h ${totalFilmMinutes % 60} min · serie TV escluse`}
           tone="rose"
+          icon="runtime"
         />
       </section>
 
@@ -462,7 +545,19 @@ export default async function StatisticsPage() {
         <DistributionPanel title="Generi più presenti" items={genres} color="bg-amber-400" note="Un titolo può comparire in più generi; i conteggi quindi si sovrappongono." />
         <DistributionPanel title="Titoli per decennio" items={decades} color="bg-sky-400" note="Raggruppati in base all’anno di uscita registrato." />
         <DistributionPanel title="Registi più presenti" items={directors} color="bg-pink-400" />
+        <DistributionPanel title="Attori e attrici più presenti" items={castMembers} color="bg-fuchsia-400" note="Conteggio dei titoli in cui compare ciascun interprete." />
         <DistributionPanel title="Paesi più presenti" items={countries} color="bg-cyan-400" note="Un titolo può essere associato a più paesi; i conteggi possono sovrapporsi." />
+        <section aria-labelledby="watched-films-statistics" className="grid gap-4 rounded-2xl border border-slate-800 bg-slate-950/40 p-4 sm:p-5 lg:col-span-2">
+          <div>
+            <h2 id="watched-films-statistics" className="text-xl font-semibold text-white">I film che hai visto</h2>
+            <p className="mt-1 text-sm text-slate-400">Statistiche limitate ai film segnati come visti; le serie TV sono escluse.</p>
+          </div>
+          <div className="grid gap-5 lg:grid-cols-3">
+            <DistributionPanel title="Film visti per genere" items={watchedGenres} color="bg-amber-400" note="Un film può comparire in più generi." />
+            <DistributionPanel title="Registi più visti" items={watchedDirectors} color="bg-pink-400" />
+            <DecadeSpotlight decade={mostWatchedDecade?.label ?? null} count={mostWatchedDecade?.count ?? 0} />
+          </div>
+        </section>
         <RatingPanel
           imdbAverage={average(imdbScores.map(({ score }) => score))}
           imdbCount={imdbScores.length}
