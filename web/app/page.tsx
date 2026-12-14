@@ -86,9 +86,13 @@ export default async function Home() {
   return (
     <main className="p-8">
       <div className="mb-8 text-center">
+        <p className="mb-2 text-[0.7rem] font-bold tracking-[0.28em] text-sky-400">
+          MOVIESHELF
+        </p>
         <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
           La mia collezione
         </h1>
+        <span aria-hidden="true" className="mx-auto mt-4 block h-[3px] w-[54px] rounded-full bg-blue-500" />
       </div>
 
       <MovieCatalog movies={catalogMovies} collections={collections} />

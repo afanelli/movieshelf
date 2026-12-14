@@ -38,6 +38,12 @@ enum MediaType {
   TV_SERIES
 }
 
+enum WishlistStatus {
+  TO_EVALUATE
+  TO_BUY
+  ON_THE_WAY
+}
+
 model Movie {
   id            String   @id @default(uuid())
 
@@ -59,6 +65,21 @@ model Movie {
 
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+}
+
+model WishlistItem {
+  id          String         @id @default(uuid())
+  title       String
+  year        Int?
+  director    String?
+  imdbId      String?
+  coverUrl    String?
+  status      WishlistStatus @default(TO_BUY)
+  platforms   String[]       @default([])
+  format      Format?
+  edition     String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
 }
 
 model OmdbTitle {

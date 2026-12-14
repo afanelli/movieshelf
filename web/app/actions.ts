@@ -11,6 +11,80 @@ import {
 
 const mediaTypes = ["MOVIE", "TV_SERIES"] as const;
 const formats = ["DVD", "BLURAY", "UHD4K", "HDDVD", "VHS", "OTHER"] as const;
+const wishlistStatuses = ["TO_EVALUATE", "TO_BUY", "ON_THE_WAY"] as const;
+
+export async function saveWishlistItem(formData: FormData) {
+  const id = String(formData.get("id") ?? "").trim();
+  const submittedTitle = String(formData.get("title") ?? "").trim();
+  const submittedYear = String(formData.get("year") ?? "").trim();
+  const submittedDirector = String(formData.get("director") ?? "").trim();
+  const imdbIdValue = String(formData.get("imdbId") ?? "").trim();
+  const imdbId = imdbIdValue ? imdbIdValue.toLowerCase() : null;
+  const status = String(formData.get("status") ?? "TO_BUY");
+  const formatValue = String(formData.get("format") ?? "");
+  const edition = String(formData.get("edition") ?? "").trim();
+  const platforms = [...new Set(formData.getAll("platform").map((value) => String(value).trim()).filter(Boolean))];
+  if (imdbId && !/^tt\d+$/i.test(imdbId)) return { kind: "error" as const, message: "Inserisci un IMDb ID valido, ad esempio tt0133093." };
+  if (!wishlistStatuses.includes(status as (typeof wishlistStatuses)[number])) {
+    return { kind: "error" as const, message: "Seleziona uno stato valido." };
+  }
+  if (formatValue && !formats.includes(formatValue as (typeof formats)[number])) {
+    return { kind: "error" as const, message: "Seleziona un formato valido." };
+  }
+
+  let omdb: Awaited<ReturnType<typeof getOmdbDetails>> | null = null;
+  if (imdbId) {
+    try {
+      omdb = await getOmdbDetails(imdbId);
+    } catch (error) {
+      console.error(`Could not load OMDb data for wishlist item ${imdbId}.`, error);
+    }
+  }
+  const details = omdb?.kind === "details" ? omdb.details : null;
+  const title = submittedTitle || details?.title || "";
+  const omdbYear = details?.year?.match(/\d{4}/)?.[0] ?? "";
+  const yearValue = submittedYear || omdbYear;
+  const year = yearValue ? Number(yearValue) : null;
+  const director = submittedDirector || details?.director || "";
+  if (!title) return { kind: "error" as const, message: imdbId ? "OMDb non ha trovato il titolo. Inserisci il titolo manualmente." : "Inserisci il titolo o un IMDb ID valido." };
+  if (yearValue && (!Number.isInteger(year) || year! < 1 || year! > 9999)) return { kind: "error" as const, message: "Inserisci un anno valido." };
+
+  try {
+    const existing = id ? await prisma.wishlistItem.findUnique({ where: { id }, select: { imdbId: true, coverUrl: true } }) : null;
+    if (id && !existing) return { kind: "error" as const, message: "Il film non esiste più." };
+    const data = {
+      title,
+      year,
+      director: director || null,
+      imdbId,
+      ...(details?.poster
+        ? { coverUrl: details.poster }
+        : existing && imdbId !== existing.imdbId
+          ? { coverUrl: null }
+          : {}),
+      status: status as (typeof wishlistStatuses)[number],
+      platforms,
+      format: (formatValue || null) as (typeof formats)[number] | null,
+      edition: edition || null,
+    };
+    if (id) await prisma.wishlistItem.update({ where: { id }, data });
+    else await prisma.wishlistItem.create({ data });
+    revalidatePath("/wishlist");
+    return { kind: "success" as const };
+  } catch {
+    return { kind: "error" as const, message: "Salvataggio non riuscito. Riprova." };
+  }
+}
+
+export async function deleteWishlistItem(id: string) {
+  try {
+    await prisma.wishlistItem.delete({ where: { id } });
+    revalidatePath("/wishlist");
+    return { kind: "success" as const };
+  } catch {
+    return { kind: "error" as const, message: "Rimozione non riuscita. Riprova." };
+  }
+}
 
 export async function createCollection(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();

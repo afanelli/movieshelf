@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 const menuItems = [
   { href: "/", label: "La mia collezione" },
+  { href: "/wishlist", label: "Wishlist" },
   { href: "/statistiche", label: "Statistiche" },
   { href: "/import-export", label: "Import/Export" },
 ];
@@ -63,7 +64,7 @@ export default function SiteMenu() {
           className="absolute right-0 mt-2 w-52 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-2xl"
         >
           {menuItems.map(({ href, label }) => {
-            const isCurrentPage = pathname === href;
+            const isCurrentPage = href === "/" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
             return (
               <Link

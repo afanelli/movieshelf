@@ -13,9 +13,13 @@ export default async function ImportExportPage() {
   const exportRowsCount = standaloneEditionsCount + collectionGroups.length;
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-5xl px-4 py-8 text-slate-100 sm:px-8 sm:py-12">
-      <header className="mb-8 pr-12 sm:mb-10">
+    <main className="mx-auto min-h-screen w-full max-w-5xl px-4 pb-8 pt-8 text-slate-100 sm:px-8">
+      <header className="mb-8 text-center">
+        <p className="mb-2 text-[0.7rem] font-bold tracking-[0.28em] text-sky-400">
+          MOVIESHELF
+        </p>
         <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">Import/Export</h1>
+        <span aria-hidden="true" className="mx-auto mt-4 block h-[3px] w-[54px] rounded-full bg-blue-500" />
         <p className="mt-2 text-sm text-slate-400">Esporta la tua collezione in un file CSV.</p>
       </header>
 
