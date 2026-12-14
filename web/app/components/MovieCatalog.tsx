@@ -1545,9 +1545,13 @@ export default function MovieCatalog({
                   <button
                     type="button"
                     onClick={() => setSelectedCollectionId(null)}
-                    className="rounded border border-slate-600 bg-slate-800 px-3 py-1 text-sm font-medium text-slate-100 hover:bg-slate-700"
+                    aria-label="Chiudi i dettagli della collection"
+                    title="Chiudi"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700 text-slate-300 transition hover:bg-slate-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
                   >
-                    Chiudi
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="h-4 w-4">
+                      <path d="m18 6-12 12M6 6l12 12" />
+                    </svg>
                   </button>
                 </div>
 
@@ -1655,7 +1659,7 @@ export default function MovieCatalog({
         key={collectionAddRequest?.requestId ?? 0}
         collections={collections}
         requestedCollection={collectionAddRequest?.collection}
-        triggerClassName="fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-slate-900 text-white shadow-xl ring-1 ring-white/20 transition hover:scale-105 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 sm:bottom-7 sm:right-7"
+        triggerClassName="fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-sky-400 text-slate-950 shadow-xl ring-1 ring-sky-200/50 transition hover:scale-105 hover:bg-sky-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 sm:bottom-7 sm:right-7"
       />
     </>
   );
